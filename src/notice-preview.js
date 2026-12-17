@@ -3012,6 +3012,7 @@
   }
 
   function initNoticeModules() {
+    S.initCommentCharCounter?.();
     if (!initNoticePreviewDialog()) {
       const obs = new MutationObserver(() => {
         if (initNoticePreviewDialog()) {

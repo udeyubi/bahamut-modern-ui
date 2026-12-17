@@ -12,6 +12,24 @@
     bahaGifCss: 'https://i2.bahamut.com.tw/css/plugins/baha_gif.css'
   };
 
+  const C_PAGE_TOASTR_OPTIONS = {
+    positionClass: 'toast-top-center',
+    showDuration: 60,
+    hideDuration: 120,
+    tapToDismiss: false
+  };
+
+  function ensureToastrOptions() {
+    if (window.toastr && typeof window.toastr === 'object') {
+      if (!window.toastr.options || typeof window.toastr.options !== 'object') {
+        window.toastr.options = {};
+      }
+      if (!window.toastr.options.positionClass) {
+        Object.assign(window.toastr.options, C_PAGE_TOASTR_OPTIONS);
+      }
+    }
+  }
+
   function validateBahamutAssetUrl(url, fallback) {
     if (typeof url === 'string' && url.trim()) {
       try {
@@ -83,6 +101,8 @@
   }
 
   function ensureCoAssetsLoaded(coAssets) {
+    ensureToastrOptions();
+
     const forumCUrl = validateBahamutAssetUrl(coAssets?.forumC, FALLBACK_CO_ASSETS.forumC);
     const stickerUrl = validateBahamutAssetUrl(coAssets?.sticker, FALLBACK_CO_ASSETS.sticker);
     const bahaGifCssUrl = validateBahamutAssetUrl(coAssets?.bahaGifCss, FALLBACK_CO_ASSETS.bahaGifCss);
@@ -92,7 +112,10 @@
     return Promise.all([
       loadScriptOnce(forumCUrl, '/js/forum_c.js', () => Boolean(window.Forum?.C)),
       loadScriptOnce(stickerUrl, '/js/plugins/sticker.js', () => Boolean(window.Bahamut?.Sticker))
-    ]);
+    ]).then((res) => {
+      ensureToastrOptions();
+      return res;
+    });
   }
 
   function getCommentSnC(item) {
@@ -514,6 +537,7 @@
 
   // Hydrate dynamically inserted posts in the page world.
   window.addEventListener('bb:hydrate-posts', (event) => {
+    ensureToastrOptions();
     const postIds = event?.detail?.postIds;
     const containerSelector = event?.detail?.containerSelector;
     const coAssets = event?.detail?.coAssets || null;
@@ -542,6 +566,7 @@
     hydrateTwitterEmbeds(isNoticeDialog ? [initial.container] : initial.postEls);
 
     const runHydration = () => {
+      ensureToastrOptions();
       const { container, postEls } = resolveTargets();
       if (postEls.length === 0) return;
       if (isNoticeDialog && (!container || !container.isConnected)) return;

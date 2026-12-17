@@ -284,13 +284,66 @@
   }
 
   // =========================================================
-  // Notice / Subscribe Popover Split Controller
+  // Notice / Subscribe / Recommend Popover Split Controller
   // =========================================================
+  const RECOMMEND_API_URL = 'https://api.gamer.com.tw/ajax/common/topBar.php?type=light_2';
+  const RECOMMEND_FOLLOW_API_URL = 'https://api.gamer.com.tw/ajax/common/home_follow_set.php';
+  const TOP_BAR_WORKER_IFRAME_URL = 'https://api.gamer.com.tw/worker/top_bar.html?v=2022111501';
+  const FALLBACK_RECOMMEND_COVER = 'https://i2.bahamut.com.tw/icon_notice-baha.png';
+
   let isInternalNoticeClick = false;
   let isPopoverClosing = false;
   let popoverObserverBound = false;
   let noticeIconObserverBound = false;
   let subBadgeObserverBound = false;
+  let outsideClickGuardBound = false;
+  let popoverOpenTimer = null;
+  let recommendReopenUntil = 0;
+
+  let recommendFetched = false;
+  let recommendLoading = false;
+  let recommendRequestSeq = 0;
+  let recommendUnreadCount = 0;
+
+  let workerBridgePort = null;
+  let workerBridgeIframe = null;
+  let workerBridgeStarted = false;
+  let lastWorkerPingAt = 0;
+
+  function resolveBahaUserId() {
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)BAHAID=([^;]+)/);
+    if (cookieMatch?.[1]) {
+      try {
+        return decodeURIComponent(cookieMatch[1]).trim();
+      } catch (_) {
+        return cookieMatch[1].trim();
+      }
+    }
+    const homeHref =
+      document.querySelector('.member__content .main-nav__link')?.getAttribute('href') ||
+      document.querySelector('.member-popover .member-popover__info')?.getAttribute('href') ||
+      '';
+    const match = homeHref.match(/home\.gamer\.com\.tw\/([^/?#]+)/i);
+    return match ? match[1].trim() : '';
+  }
+
+  function buildAllRecommendUrl() {
+    const uid = resolveBahaUserId();
+    return uid
+      ? `https://home.gamer.com.tw/profile/notification.php?owner=${encodeURIComponent(uid)}&t=C`
+      : 'https://home.gamer.com.tw/profile/notification.php?t=C';
+  }
+
+  function resolveSafeHttpUrl(rawUrl, baseUrl = 'https://home.gamer.com.tw/') {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+    try {
+      const parsed = new URL(rawUrl.trim(), baseUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+    } catch (_) {}
+    return '';
+  }
 
   function ensureNoticePopoverHeading(popover, mode) {
     if (!popover) return;
@@ -301,7 +354,7 @@
       heading.className = 'member-service__heading bb-notice-popover-heading';
       popover.insertBefore(heading, popover.firstChild);
     }
-    heading.textContent = mode === 'subscribe' ? '訂閱' : '通知';
+    heading.textContent = mode === 'subscribe' ? '訂閱' : mode === 'recommend' ? '推薦' : '通知';
   }
 
   function setActiveClass(el, active) {
@@ -311,30 +364,79 @@
     else if (!active && has) el.classList.remove('is-active');
   }
 
+  function cancelPopoverOpenAnim(popover) {
+    if (popoverOpenTimer) {
+      clearTimeout(popoverOpenTimer);
+      popoverOpenTimer = null;
+    }
+    if (!popover) return;
+    popover.style.transition = '';
+    popover.style.height = '';
+    popover.style.overflow = '';
+  }
+
+  function openPopoverSmoothly(popover) {
+    if (!popover) return;
+    cancelPopoverOpenAnim(popover);
+    if (isElementVisible(popover)) {
+      popover.style.display = 'block';
+      return;
+    }
+    popover.style.display = 'block';
+    popover.style.overflow = 'hidden';
+    popover.style.height = 'auto';
+    const targetHeight = popover.scrollHeight;
+    if (targetHeight <= 0) {
+      popover.style.height = '';
+      popover.style.overflow = '';
+      return;
+    }
+    popover.style.height = '0px';
+    void popover.offsetHeight;
+    popover.style.transition = 'height 0.18s ease';
+    popover.style.height = `${targetHeight}px`;
+    popoverOpenTimer = setTimeout(() => {
+      popoverOpenTimer = null;
+      popover.style.transition = '';
+      popover.style.height = '';
+      popover.style.overflow = '';
+    }, 190);
+  }
+
   function syncTopbarActiveIcons() {
     const popover = document.querySelector('.main-nav .notice-popover');
     const noticeIcon = document.querySelector('.main-nav .tool__icon.icon-notice');
     const subIcon = document.querySelector('#bbSubscribeNavBtn .bb-subscribe-nav-icon');
+    const recIcon = document.querySelector('#bbRecommendNavBtn .bb-recommend-nav-icon');
     if (!popover) return;
 
     const visible = isElementVisible(popover);
     if (!visible) {
       isPopoverClosing = false;
       setActiveClass(subIcon, false);
+      setActiveClass(recIcon, false);
       return;
     }
 
     if (isPopoverClosing) {
       setActiveClass(noticeIcon, false);
       setActiveClass(subIcon, false);
+      setActiveClass(recIcon, false);
       return;
     }
 
-    if (popover.dataset.bbMode === 'subscribe') {
+    const mode = popover.dataset.bbMode;
+    if (mode === 'subscribe') {
       setActiveClass(noticeIcon, false);
+      setActiveClass(recIcon, false);
       setActiveClass(subIcon, true);
-    } else if (popover.dataset.bbMode === 'notice') {
+    } else if (mode === 'recommend') {
+      setActiveClass(noticeIcon, false);
       setActiveClass(subIcon, false);
+      setActiveClass(recIcon, true);
+    } else if (mode === 'notice') {
+      setActiveClass(subIcon, false);
+      setActiveClass(recIcon, false);
       setActiveClass(noticeIcon, true);
     }
   }
@@ -358,12 +460,492 @@
     }
   }
 
+  function renderRecommendBadge() {
+    const dstBadge = document.querySelector('#bbRecommendNavBtn .bb-recommend-badge');
+    if (!dstBadge) return;
+
+    const num = Number(recommendUnreadCount) || 0;
+    if (num > 0) {
+      const text = String(num);
+      if (dstBadge.textContent !== text) dstBadge.textContent = text;
+      if (dstBadge.getAttribute('value') !== text) dstBadge.setAttribute('value', text);
+      if (dstBadge.style.display !== '') dstBadge.style.display = '';
+    } else {
+      if (dstBadge.textContent !== '') dstBadge.textContent = '';
+      if (dstBadge.hasAttribute('value')) dstBadge.removeAttribute('value');
+      if (dstBadge.style.display !== 'none') dstBadge.style.display = 'none';
+    }
+  }
+
+  function setRecommendBadgeCount(count, { invalidateCache = false } = {}) {
+    const next = Math.max(0, Number(count) || 0);
+    const prev = recommendUnreadCount;
+    recommendUnreadCount = next;
+    renderRecommendBadge();
+
+    if (invalidateCache && next > 0 && next !== prev) {
+      const popover = document.querySelector('.main-nav .notice-popover');
+      const viewingRecommend =
+        popover && isElementVisible(popover) && !isPopoverClosing && popover.dataset.bbMode === 'recommend';
+      if (!viewingRecommend) {
+        recommendFetched = false;
+      }
+    }
+  }
+
+  function teardownRecommendWorkerBridge() {
+    try { workerBridgePort?.close(); } catch (_) {}
+    try { workerBridgeIframe?.remove(); } catch (_) {}
+    workerBridgePort = null;
+    workerBridgeIframe = null;
+    workerBridgeStarted = false;
+  }
+
+  function initRecommendWorkerBridge() {
+    if (workerBridgeStarted || !document.body) return;
+    const noticeLi = document.querySelector('li.main-nav__item.notification');
+    if (!resolveBahaUserId() && (!noticeLi || isInlineHidden(noticeLi))) return;
+
+    workerBridgeStarted = true;
+    lastWorkerPingAt = Date.now();
+    try {
+      const channel = new MessageChannel();
+      const iframe = document.createElement('iframe');
+      iframe.style.display = 'none';
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.src = TOP_BAR_WORKER_IFRAME_URL;
+
+      workerBridgePort = channel.port1;
+      workerBridgeIframe = iframe;
+
+      iframe.onload = () => {
+        try {
+          iframe.contentWindow?.postMessage('BahamutTopBarInit', 'https://api.gamer.com.tw', [channel.port2]);
+          channel.port1.postMessage({ action: 'getNotificationNumber' });
+        } catch (_) {}
+      };
+
+      channel.port1.onmessage = (event) => {
+        const msg = event?.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.action === 'ping') {
+          lastWorkerPingAt = Date.now();
+          try {
+            channel.port1.postMessage({ action: 'pong', data: msg.data });
+          } catch (_) {}
+        } else if (msg.action === 'showNotificationNumber' && Array.isArray(msg.data)) {
+          lastWorkerPingAt = Date.now();
+          setRecommendBadgeCount(Number(msg.data[2]) || 0, { invalidateCache: true });
+        } else if (msg.action === 'syncTab' && msg.data?.type === 'light_2') {
+          setRecommendBadgeCount(0);
+        }
+      };
+
+      document.body.appendChild(iframe);
+    } catch (_) {
+      teardownRecommendWorkerBridge();
+    }
+  }
+
+  function broadcastTopBarSyncLight2() {
+    if (!document.body) return;
+    try {
+      const channel = new MessageChannel();
+      const iframe = document.createElement('iframe');
+      iframe.style.display = 'none';
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.src = TOP_BAR_WORKER_IFRAME_URL;
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        try { channel.port1.close(); } catch (_) {}
+        try { iframe.remove(); } catch (_) {}
+      };
+      iframe.onload = () => {
+        try {
+          iframe.contentWindow?.postMessage('BahamutTopBarInit', 'https://api.gamer.com.tw', [channel.port2]);
+          channel.port1.postMessage({ action: 'syncTab', data: { type: 'light_2' } });
+        } catch (_) {}
+        setTimeout(cleanup, 1500);
+      };
+      iframe.onerror = cleanup;
+      document.body.appendChild(iframe);
+      setTimeout(cleanup, 5000);
+    } catch (_) {}
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (workerBridgeStarted && Date.now() - lastWorkerPingAt > 25000) {
+      teardownRecommendWorkerBridge();
+      initRecommendWorkerBridge();
+    }
+  });
+
+  function ensureRecommendTab(popover) {
+    if (!popover) return null;
+    let recTab = popover.querySelector('#bbRecommendTab');
+    if (recTab) {
+      const footerLink = recTab.querySelector('.bb-recommend-all-link');
+      if (footerLink) footerLink.href = buildAllRecommendUrl();
+      return recTab;
+    }
+
+    recTab = document.createElement('div');
+    recTab.className = 'member-service__container';
+    recTab.id = 'bbRecommendTab';
+    recTab.style.display = 'none';
+
+    const listEl = document.createElement('ul');
+    listEl.className = 'member-service__wrapper bb-recommend-content';
+
+    const footerLink = document.createElement('a');
+    footerLink.className = 'member-service__link bb-recommend-all-link';
+    footerLink.href = buildAllRecommendUrl();
+    footerLink.target = '_blank';
+    footerLink.rel = 'noopener';
+    footerLink.textContent = '看所有推薦';
+
+    recTab.appendChild(listEl);
+    recTab.appendChild(footerLink);
+    popover.appendChild(recTab);
+
+    // Guard against stale async navigation.js #r() completions hiding #bbRecommendTab
+    // when user rapidly switched from 通知/訂閱 -> 推薦 while a fetch was in flight.
+    const tabObs = new MutationObserver(() => {
+      if (
+        popover.dataset.bbMode === 'recommend' &&
+        isElementVisible(popover) &&
+        !isPopoverClosing &&
+        recTab.style.display === 'none'
+      ) {
+        const notifTab = popover.querySelector('#notificationTab');
+        const subTab = popover.querySelector('#subscribeTab');
+        if (notifTab) notifTab.style.display = 'none';
+        if (subTab) subTab.style.display = 'none';
+        recTab.style.display = '';
+      }
+    });
+    tabObs.observe(recTab, { attributes: true, attributeFilter: ['style'] });
+
+    // Delegated follow/unfollow click handler (POST home_follow_set.php)
+    recTab.addEventListener('click', async (e) => {
+      const followBtn = e.target.closest('button.bb-recommend-follow-btn');
+      if (followBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (followBtn.disabled) return;
+
+        const at = followBtn.dataset.followAt || '3';
+        const fid = followBtn.dataset.followFid || '';
+        const curVal = Number(followBtn.dataset.followVal) === 0 ? 0 : 1;
+        if (!fid) return;
+
+        const nextVal = (1 + curVal) % 2;
+        const matchingBtns = Array.from(recTab.querySelectorAll('button.bb-recommend-follow-btn')).filter(
+          (b) => b.dataset.followAt === at && b.dataset.followFid === fid
+        );
+        matchingBtns.forEach((b) => { b.disabled = true; });
+
+        try {
+          const body = new URLSearchParams({
+            at,
+            fid,
+            at_v: String(nextVal),
+            time: String(Date.now())
+          });
+          const res = await fetch(RECOMMEND_FOLLOW_API_URL, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body.toString()
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const xmlText = await res.text();
+          const xmlDoc = new DOMParser().parseFromString(xmlText, 'text/xml');
+          const errMsg = xmlDoc.querySelector('errMsg')?.textContent?.trim();
+          const fin = xmlDoc.querySelector('fin')?.textContent?.trim();
+          if (errMsg) {
+            console.warn('[Better Baha] Recommend follow API error:', errMsg);
+            return;
+          }
+          if (fin === 'success') {
+            const titleText = nextVal === 1 ? '取消訂閱他的推薦' : '訂閱他的推薦';
+            matchingBtns.forEach((b) => {
+              b.dataset.followVal = String(nextVal);
+              b.classList.toggle('is-off', nextVal === 0);
+              b.title = titleText;
+              b.setAttribute('aria-label', titleText);
+              b.closest('li.member-service__item')?.classList.toggle('mode-silent', nextVal === 0);
+            });
+          }
+        } catch (err) {
+          console.warn('[Better Baha] Recommend follow toggle failed:', err);
+        } finally {
+          matchingBtns.forEach((b) => { b.disabled = false; });
+        }
+        return;
+      }
+
+      const retryBtn = e.target.closest('button.bb-recommend-retry');
+      if (retryBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        recommendFetched = false;
+        void loadRecommendList(popover, { force: true });
+      }
+    });
+
+    return recTab;
+  }
+
+  function parseRecommendHtml(html) {
+    const doc = new DOMParser().parseFromString(html || '', 'text/html');
+    const items = [];
+    for (const row of Array.from(doc.body.children)) {
+      if (row.tagName !== 'DIV') continue;
+      const mainLink = row.querySelector('a:not(.msg-ellipsis)');
+      const href = resolveSafeHttpUrl(mainLink?.getAttribute('href') || '');
+      if (!mainLink || !href) continue;
+
+      const isUnread = row.classList.contains('new');
+      const rawCover = mainLink.querySelector('.TOP-msgpic img')?.getAttribute('src') || '';
+      const coverSrc = resolveSafeHttpUrl(rawCover) || FALLBACK_RECOMMEND_COVER;
+      const titleText = mainLink.querySelector('p.title')?.textContent?.trim() || '';
+      const boardText = mainLink.querySelector('.board')?.textContent?.trim() || '';
+      const timeText = mainLink.querySelector('.time')?.textContent?.trim() || '';
+
+      // Extract leading actor/action segments (e.g. "<msgname> 喜歡 <msgname> 的發表：") safely
+      const msgParts = [];
+      const cloned = mainLink.cloneNode(true);
+      cloned.querySelectorAll('.TOP-msgpic, p.title').forEach((n) => n.remove());
+      cloned.querySelectorAll('div').forEach((d) => {
+        if (d.querySelector('.time, .board')) d.remove();
+      });
+      for (const node of Array.from(cloned.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const t = node.textContent.replace(/\s+/g, ' ');
+          if (t.trim()) msgParts.push({ type: 'text', text: t });
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          const t = node.textContent.replace(/\s+/g, ' ').trim();
+          if (!t) continue;
+          msgParts.push({
+            type: node.classList.contains('msgname') ? 'name' : 'text',
+            text: t
+          });
+        }
+      }
+
+      // Extract follow toggle params from a.msg-ellipsis
+      let follow = null;
+      const ellipsis = row.querySelector('a.msg-ellipsis');
+      if (ellipsis) {
+        const ellHref = ellipsis.getAttribute('href') || '';
+        const callMatch = ellHref.match(/NOTIFY_follow\(\s*['"]?(\d+)['"]?\s*,\s*['"]([^'"]+)['"]\s*,\s*(\d+)\s*\)/);
+        const imgEl = ellipsis.querySelector('img');
+        const imgSrc = imgEl?.getAttribute('src') || '';
+        const imgTitle = imgEl?.getAttribute('title') || '';
+        if (callMatch) {
+          follow = {
+            at: callMatch[1],
+            fid: callMatch[2],
+            val: Number(callMatch[3]) === 0 ? 0 : 1,
+            title: imgTitle
+          };
+        } else {
+          const nameAttr = ellipsis.getAttribute('name') || '';
+          const nameMatch = nameAttr.match(/^follow_(\d+)_(.+)$/);
+          if (nameMatch) {
+            follow = {
+              at: nameMatch[1],
+              fid: nameMatch[2],
+              val: /rss-off/i.test(imgSrc) ? 0 : 1,
+              title: imgTitle
+            };
+          }
+        }
+      }
+
+      items.push({ isUnread, href, coverSrc, msgParts, titleText, boardText, timeText, follow });
+    }
+    return items;
+  }
+
+  function renderRecommendItems(listEl, items) {
+    listEl.replaceChildren();
+
+    if (!items.length) {
+      const emptyLi = document.createElement('li');
+      emptyLi.className = 'bb-recommend-state';
+      emptyLi.textContent = '目前沒有推薦訊息';
+      listEl.appendChild(emptyLi);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.className = 'member-service__item';
+      if (item.isUnread) li.classList.add('new-message');
+      if (item.follow && item.follow.val === 0) li.classList.add('mode-silent');
+
+      if (item.follow) {
+        const toolbar = document.createElement('div');
+        toolbar.className = 'member-service__toolbar';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tool__icon bb-recommend-follow-btn';
+        if (item.follow.val === 0) btn.classList.add('is-off');
+        btn.dataset.followAt = item.follow.at;
+        btn.dataset.followFid = item.follow.fid;
+        btn.dataset.followVal = String(item.follow.val);
+        const label = item.follow.title || (item.follow.val === 1 ? '取消訂閱他的推薦' : '訂閱他的推薦');
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        toolbar.appendChild(btn);
+        li.appendChild(toolbar);
+      }
+
+      const link = document.createElement('a');
+      link.className = 'member-service__content';
+      link.href = item.href;
+      link.target = '_blank';
+      link.rel = 'noopener';
+
+      const cover = document.createElement('div');
+      cover.className = 'member-service__cover';
+      const img = document.createElement('img');
+      img.className = 'member-service__img';
+      img.src = item.coverSrc;
+      img.loading = 'lazy';
+      img.alt = '';
+      img.addEventListener('error', () => {
+        if (img.src !== FALLBACK_RECOMMEND_COVER) {
+          img.src = FALLBACK_RECOMMEND_COVER;
+        }
+      });
+      cover.appendChild(img);
+      if (item.isUnread) {
+        const dot = document.createElement('data');
+        dot.className = 'notification-badge';
+        cover.appendChild(dot);
+      }
+
+      const inner = document.createElement('div');
+      inner.className = 'member-service__inner row';
+
+      const msgP = document.createElement('p');
+      msgP.className = 'member-service__msg';
+      for (const part of item.msgParts) {
+        if (part.type === 'name') {
+          const span = document.createElement('span');
+          span.className = 'notice-popover__title';
+          span.textContent = part.text;
+          msgP.appendChild(span);
+        } else {
+          msgP.appendChild(document.createTextNode(part.text));
+        }
+      }
+      if (item.titleText) {
+        if (item.msgParts.length > 0) {
+          msgP.appendChild(document.createElement('br'));
+        }
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'bb-recommend-item-title';
+        titleSpan.textContent = item.titleText;
+        msgP.appendChild(titleSpan);
+      }
+
+      const timeEl = document.createElement('time');
+      timeEl.className = 'member-service__time';
+      timeEl.textContent =
+        item.boardText && item.timeText
+          ? `${item.boardText} · ${item.timeText}`
+          : item.boardText || item.timeText;
+
+      inner.appendChild(msgP);
+      inner.appendChild(timeEl);
+
+      link.appendChild(cover);
+      link.appendChild(inner);
+      li.appendChild(link);
+      frag.appendChild(li);
+    }
+
+    listEl.appendChild(frag);
+  }
+
+  async function loadRecommendList(popover, { force = false } = {}) {
+    const recTab = ensureRecommendTab(popover);
+    if (!recTab) return;
+    const listEl = recTab.querySelector('.bb-recommend-content');
+    if (!listEl) return;
+
+    if (recommendFetched && !force) return;
+    if (recommendLoading && !force) return;
+
+    const reqSeq = ++recommendRequestSeq;
+    recommendLoading = true;
+
+    listEl.innerHTML = `
+      <li class="bb-recommend-state" aria-busy="true">
+        <span class="bb-recommend-spinner" aria-hidden="true"></span>
+        <span>載入推薦中…</span>
+      </li>
+    `;
+
+    try {
+      const res = await fetch(RECOMMEND_API_URL, { credentials: 'include' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const html = await res.text();
+      if (reqSeq !== recommendRequestSeq) return;
+
+      const items = parseRecommendHtml(html);
+      cancelPopoverOpenAnim(popover);
+      renderRecommendItems(listEl, items);
+      recommendFetched = true;
+
+      setRecommendBadgeCount(0);
+      broadcastTopBarSyncLight2();
+    } catch (_) {
+      if (reqSeq !== recommendRequestSeq) return;
+      cancelPopoverOpenAnim(popover);
+      listEl.replaceChildren();
+      const errLi = document.createElement('li');
+      errLi.className = 'bb-recommend-state';
+      const errText = document.createElement('span');
+      errText.textContent = '推薦訊息載入失敗';
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'bb-recommend-retry';
+      retryBtn.textContent = '重新載入';
+      errLi.appendChild(errText);
+      errLi.appendChild(retryBtn);
+      listEl.appendChild(errLi);
+    } finally {
+      if (reqSeq === recommendRequestSeq) {
+        recommendLoading = false;
+      }
+    }
+  }
+
   function bindPopoverObservers() {
     const popover = document.querySelector('.main-nav .notice-popover');
     if (popover && !popoverObserverBound) {
       popoverObserverBound = true;
       const obs = new MutationObserver(() => {
         if (!isElementVisible(popover)) {
+          if (
+            recommendReopenUntil > Date.now() &&
+            popover.dataset.bbMode === 'recommend' &&
+            !isPopoverClosing
+          ) {
+            recommendReopenUntil = 0;
+            openPopoverSmoothly(popover);
+            syncTopbarActiveIcons();
+            return;
+          }
           isPopoverClosing = false;
         }
         syncTopbarActiveIcons();
@@ -387,6 +969,34 @@
       const obs = new MutationObserver(syncSubscribeBadge);
       obs.observe(srcBadge, { attributes: true, childList: true, characterData: true, subtree: true });
     }
+
+    if (!outsideClickGuardBound) {
+      outsideClickGuardBound = true;
+      document.addEventListener(
+        'click',
+        (e) => {
+          if (isInternalNoticeClick) return;
+          const pop = document.querySelector('.main-nav .notice-popover');
+          if (!pop || !isElementVisible(pop) || isPopoverClosing) return;
+          const target = e.target;
+          if (
+            target.closest('.notice-popover') ||
+            target.closest('li.main-nav__item.notification') ||
+            target.closest('li.bb-subscribe-nav-item') ||
+            target.closest('li.bb-recommend-nav-item')
+          ) {
+            return;
+          }
+          // Clicking outside or on 聊天 / 勇者選單 / 看板 triggers slideUp — prevent active icon flash mid-animation
+          isPopoverClosing = true;
+          cancelPopoverOpenAnim(pop);
+          document.querySelector('.main-nav .tool__icon.icon-notice')?.classList.remove('is-active');
+          document.querySelector('#bbSubscribeNavBtn .bb-subscribe-nav-icon')?.classList.remove('is-active');
+          document.querySelector('#bbRecommendNavBtn .bb-recommend-nav-icon')?.classList.remove('is-active');
+        },
+        true
+      );
+    }
   }
 
   function closeOtherNativePopovers() {
@@ -406,9 +1016,12 @@
   function closeNoticePopover(popover) {
     if (!popover) return;
     isPopoverClosing = true;
+    recommendReopenUntil = 0;
+    cancelPopoverOpenAnim(popover);
     // Keep popover.dataset.bbMode and heading untouched during slideUp to prevent mid-transition flash
     document.querySelector('.main-nav .tool__icon.icon-notice')?.classList.remove('is-active');
     document.querySelector('#bbSubscribeNavBtn .bb-subscribe-nav-icon')?.classList.remove('is-active');
+    document.querySelector('#bbRecommendNavBtn .bb-recommend-nav-icon')?.classList.remove('is-active');
 
     const noticeLi = document.querySelector('li.main-nav__item.notification');
     if (noticeLi) {
@@ -450,17 +1063,21 @@
         const openNow = isElementVisible(popover) && !isPopoverClosing;
         const mode = popover.dataset.bbMode || 'notice';
 
-        if (openNow && mode === 'subscribe') {
-          // Switch directly from 訂閱 -> 通知 without closing popover
+        if (openNow && (mode === 'subscribe' || mode === 'recommend')) {
+          // Switch directly from 訂閱 / 推薦 -> 通知 without closing popover
           e.preventDefault();
           e.stopPropagation();
           e.stopImmediatePropagation();
 
           isPopoverClosing = false;
+          cancelPopoverOpenAnim(popover);
           ensureNoticePopoverHeading(popover, 'notice');
           document.querySelector('#bbSubscribeNavBtn .bb-subscribe-nav-icon')?.classList.remove('is-active');
+          document.querySelector('#bbRecommendNavBtn .bb-recommend-nav-icon')?.classList.remove('is-active');
           document.querySelector('.main-nav .tool__icon.icon-notice')?.classList.add('is-active');
 
+          const recTab = popover.querySelector('#bbRecommendTab');
+          if (recTab) recTab.style.display = 'none';
           const noticeTab = popover.querySelector('#notificationTab');
           if (noticeTab) noticeTab.style.display = 'none';
           popover.querySelector('.notice-popover__item[data-target="#notificationTab"]')?.click();
@@ -471,14 +1088,20 @@
         if (openNow && mode === 'notice') {
           // Toggle off: keep data-bb-mode intact during slideUp so there is no mid-animation flash
           isPopoverClosing = true;
+          cancelPopoverOpenAnim(popover);
           document.querySelector('#bbSubscribeNavBtn .bb-subscribe-nav-icon')?.classList.remove('is-active');
+          document.querySelector('#bbRecommendNavBtn .bb-recommend-nav-icon')?.classList.remove('is-active');
           return;
         }
 
         // Opening from closed (or mid-close) into 通知 mode
         isPopoverClosing = false;
+        cancelPopoverOpenAnim(popover);
         ensureNoticePopoverHeading(popover, 'notice');
+        const recTab = popover.querySelector('#bbRecommendTab');
+        if (recTab) recTab.style.display = 'none';
         document.querySelector('#bbSubscribeNavBtn .bb-subscribe-nav-icon')?.classList.remove('is-active');
+        document.querySelector('#bbRecommendNavBtn .bb-recommend-nav-icon')?.classList.remove('is-active');
         requestAnimationFrame(syncTopbarActiveIcons);
       },
       true
@@ -488,11 +1111,11 @@
   // =========================================================
   // Topbar Button Injection (runs immediately at document_start)
   // =========================================================
-  function syncSubscribeVisibility(noticeLi, subLi) {
-    if (!noticeLi || !subLi) return;
+  function syncSubscribeVisibility(noticeLi, targetLi) {
+    if (!noticeLi || !targetLi) return;
     const targetDisplay = isInlineHidden(noticeLi) ? 'none' : '';
-    if (subLi.style.display !== targetDisplay) {
-      subLi.style.display = targetDisplay;
+    if (targetLi.style.display !== targetDisplay) {
+      targetLi.style.display = targetDisplay;
     }
   }
 
@@ -519,6 +1142,11 @@
 
       const visObs = new MutationObserver(() => {
         syncSubscribeVisibility(noticeLi, subLi);
+        const recLiNow = document.querySelector('li.main-nav__item.bb-recommend-nav-item');
+        syncSubscribeVisibility(noticeLi, recLiNow);
+        if (!isInlineHidden(noticeLi) && document.body) {
+          initRecommendWorkerBridge();
+        }
       });
       visObs.observe(noticeLi, { attributes: true, attributeFilter: ['style', 'class'] });
 
@@ -542,11 +1170,15 @@
 
         // Open or switch to 訂閱 mode
         isPopoverClosing = false;
+        cancelPopoverOpenAnim(popover);
         closeOtherNativePopovers();
         ensureNoticePopoverHeading(popover, 'subscribe');
         document.querySelector('.main-nav .tool__icon.icon-notice')?.classList.remove('is-active');
+        document.querySelector('#bbRecommendNavBtn .bb-recommend-nav-icon')?.classList.remove('is-active');
         subLi.querySelector('.bb-subscribe-nav-icon')?.classList.add('is-active');
 
+        const recTab = popover.querySelector('#bbRecommendTab');
+        if (recTab) recTab.style.display = 'none';
         const subTab = popover.querySelector('#subscribeTab');
         if (subTab) subTab.style.display = 'none';
         popover.querySelector('.notice-popover__item[data-target="#subscribeTab"]')?.click();
@@ -557,6 +1189,87 @@
     }
 
     syncSubscribeBadge();
+    return true;
+  }
+
+  function injectRecommendButton() {
+    const noticeLi = document.querySelector('li.main-nav__item.notification');
+    const subLi = document.querySelector('li.main-nav__item.bb-subscribe-nav-item');
+    if (!noticeLi || !subLi) return false;
+
+    let recLi = document.querySelector('li.main-nav__item.bb-recommend-nav-item');
+    if (!recLi) {
+      recLi = document.createElement('li');
+      recLi.className = 'main-nav__item bb-recommend-nav-item';
+      recLi.innerHTML = `
+        <button type="button" id="bbRecommendNavBtn" class="main-nav__btn bb-recommend-nav-btn" aria-label="推薦">
+          <div class="tool__icon bb-recommend-nav-icon" aria-hidden="true"></div>
+          <div class="text-tooltip">推薦</div>
+          <data style="display:none;" class="notification-badge nav-notification-badge bb-recommend-badge"></data>
+        </button>
+      `;
+      syncSubscribeVisibility(noticeLi, recLi);
+      subLi.insertAdjacentElement('afterend', recLi);
+
+      const recBtn = recLi.querySelector('#bbRecommendNavBtn');
+      bindNativeTooltip(recBtn);
+
+      recBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        hideAllTooltips();
+        bindPopoverObservers();
+
+        const popover = document.querySelector('.main-nav .notice-popover');
+        if (!popover) return;
+
+        const openNow = isElementVisible(popover) && !isPopoverClosing;
+        if (openNow && popover.dataset.bbMode === 'recommend') {
+          closeNoticePopover(popover);
+          return;
+        }
+
+        const wasClosing = isPopoverClosing;
+        // Open or switch to 推薦 mode without closing popover
+        isPopoverClosing = false;
+        recommendReopenUntil = wasClosing ? Date.now() + 350 : 0;
+        closeOtherNativePopovers();
+        ensureNoticePopoverHeading(popover, 'recommend');
+
+        const notifTab = popover.querySelector('#notificationTab');
+        const subTab = popover.querySelector('#subscribeTab');
+        const recTab = ensureRecommendTab(popover);
+        if (notifTab) notifTab.style.display = 'none';
+        if (subTab) subTab.style.display = 'none';
+        if (recTab) recTab.style.display = '';
+
+        document.querySelector('.main-nav .tool__icon.icon-notice')?.classList.remove('is-active');
+        document.querySelector('#bbSubscribeNavBtn .bb-subscribe-nav-icon')?.classList.remove('is-active');
+        recLi.querySelector('.bb-recommend-nav-icon')?.classList.add('is-active');
+
+        const shouldRefresh = recommendUnreadCount > 0 || !recommendFetched;
+        if (recommendUnreadCount > 0) {
+          setRecommendBadgeCount(0);
+          broadcastTopBarSyncLight2();
+        }
+
+        if (!openNow) {
+          openPopoverSmoothly(popover);
+        } else {
+          cancelPopoverOpenAnim(popover);
+          popover.style.display = 'block';
+        }
+
+        if (shouldRefresh) {
+          void loadRecommendList(popover, { force: true });
+        }
+        requestAnimationFrame(syncTopbarActiveIcons);
+      });
+    } else {
+      syncSubscribeVisibility(noticeLi, recLi);
+    }
+
+    renderRecommendBadge();
     return true;
   }
 
@@ -866,12 +1579,14 @@
 
   function tryInjectAll() {
     const hasSub = injectSubscribeButton();
+    const hasRec = injectRecommendButton();
     const hasBoards = injectBoardsButton();
     if (document.body) {
       ensureBoardsDialog();
       bindPopoverObservers();
+      initRecommendWorkerBridge();
     }
-    return hasSub && hasBoards;
+    return hasSub && hasRec && hasBoards;
   }
 
   // Immediate attempt + MutationObserver at document_start so buttons appear before first paint
@@ -881,6 +1596,7 @@
     tryInjectAll();
     if (
       document.getElementById('bbSubscribeNavBtn') &&
+      document.getElementById('bbRecommendNavBtn') &&
       document.getElementById('bbBoardsNavBtn') &&
       document.querySelector('.main-nav .notice-popover')
     ) {

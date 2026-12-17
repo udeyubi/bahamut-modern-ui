@@ -543,6 +543,155 @@
     return { forumC, sticker, bahaGifCss };
   }
 
+  // Shared circular UTF-8 byte-limit counter for all .reply-input textarea.content-edit
+  // (works on B.php quick-preview/wall dialogs as well as C.php / Co.php)
+  let commentCharCounterBound = false;
+
+  function initCommentCharCounter() {
+    if (commentCharCounterBound || window.__bbCommentCharCounterInit) return;
+    commentCharCounterBound = true;
+    window.__bbCommentCharCounterInit = true;
+
+    const MAX_BYTES = 255;
+    const WARN_BYTES = 210;
+    const RADIUS = 10;
+    const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const encoder = new TextEncoder();
+
+    function getUtf8ByteLength(str) {
+      if (!str) return 0;
+      return encoder.encode(str).length;
+    }
+
+    function ensureRing(replyInput) {
+      let ring = replyInput.querySelector('.bb-comment-ring');
+      if (ring) return ring;
+
+      ring = document.createElement('span');
+      ring.className = 'bb-comment-ring';
+      ring.dataset.state = 'normal';
+      ring.setAttribute('aria-live', 'polite');
+
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'bb-comment-ring__svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+
+      const track = document.createElementNS(SVG_NS, 'circle');
+      track.setAttribute('class', 'bb-comment-ring__track');
+      track.setAttribute('cx', '12');
+      track.setAttribute('cy', '12');
+      track.setAttribute('r', String(RADIUS));
+
+      const bar = document.createElementNS(SVG_NS, 'circle');
+      bar.setAttribute('class', 'bb-comment-ring__bar');
+      bar.setAttribute('cx', '12');
+      bar.setAttribute('cy', '12');
+      bar.setAttribute('r', String(RADIUS));
+      bar.setAttribute('stroke-dasharray', CIRCUMFERENCE.toFixed(3));
+      bar.setAttribute('stroke-dashoffset', CIRCUMFERENCE.toFixed(3));
+
+      svg.appendChild(track);
+      svg.appendChild(bar);
+
+      const num = document.createElement('span');
+      num.className = 'bb-comment-ring__num';
+
+      ring.appendChild(svg);
+      ring.appendChild(num);
+
+      const commentIcon = replyInput.querySelector('.comment_icon');
+      if (commentIcon) {
+        commentIcon.prepend(ring);
+      } else {
+        ring.classList.add('bb-comment-ring--standalone');
+        replyInput.appendChild(ring);
+      }
+      return ring;
+    }
+
+    function updateCounter(textarea) {
+      if (!(textarea instanceof HTMLTextAreaElement)) return;
+      const replyInput = textarea.closest('.reply-input');
+      if (!replyInput) return;
+
+      const bytes = getUtf8ByteLength(textarea.value || '');
+      if (bytes === 0) {
+        const existing = replyInput.querySelector('.bb-comment-ring');
+        if (existing) {
+          existing.classList.remove('is-visible');
+          existing.dataset.state = 'normal';
+          existing.dataset.compact = '0';
+          existing.removeAttribute('title');
+          const numEl = existing.querySelector('.bb-comment-ring__num');
+          if (numEl) numEl.textContent = '';
+          const barEl = existing.querySelector('.bb-comment-ring__bar');
+          if (barEl) barEl.style.strokeDashoffset = CIRCUMFERENCE.toFixed(3);
+        }
+        return;
+      }
+
+      const ring = ensureRing(replyInput);
+      const barEl = ring.querySelector('.bb-comment-ring__bar');
+      const numEl = ring.querySelector('.bb-comment-ring__num');
+
+      const progress = Math.min(bytes / MAX_BYTES, 1);
+      const offset = CIRCUMFERENCE * (1 - progress);
+      let state = 'normal';
+      let label = '';
+      let tooltip = '';
+
+      if (bytes <= MAX_BYTES) {
+        const remaining = Math.floor((MAX_BYTES - bytes) / 3);
+        state = bytes >= WARN_BYTES ? 'warn' : 'normal';
+        label = String(remaining);
+        tooltip = `剩餘約 ${remaining} 字（${bytes} / ${MAX_BYTES} bytes）`;
+      } else {
+        const over = Math.ceil((bytes - MAX_BYTES) / 3);
+        state = 'over';
+        label = `-${over}`;
+        tooltip = `已超出約 ${over} 字（${bytes} / ${MAX_BYTES} bytes，超過上限無法送出）`;
+      }
+
+      ring.dataset.state = state;
+      ring.dataset.compact = label.length >= 3 ? '1' : '0';
+      ring.title = tooltip;
+      if (barEl) barEl.style.strokeDashoffset = offset.toFixed(3);
+      if (numEl) numEl.textContent = label;
+      ring.classList.add('is-visible');
+    }
+
+    function onTargetTextarea(e) {
+      const target = e.target;
+      if (target instanceof HTMLTextAreaElement && target.classList.contains('content-edit')) {
+        updateCounter(target);
+      }
+    }
+
+    document.addEventListener('input', onTargetTextarea, true);
+    document.addEventListener('change', onTargetTextarea, true);
+    document.addEventListener('focusin', onTargetTextarea, true);
+    document.addEventListener('focusout', onTargetTextarea, true);
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLTextAreaElement) || !target.classList.contains('content-edit')) return;
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          setTimeout(() => updateCounter(target), 80);
+          setTimeout(() => updateCounter(target), 350);
+        }
+      },
+      true
+    );
+
+    // Sync any pre-filled textareas (e.g. restored by browser bfcache)
+    document.querySelectorAll('.reply-input textarea.content-edit').forEach((ta) => {
+      if (ta.value) updateCounter(ta);
+    });
+  }
+
   // Imported preview posts lose their source document when attached to the host.
   const previewThreads = new WeakMap();
   function readThreadSource(doc, href) {
@@ -575,6 +724,13 @@
     makeStashedId,
     escapeSelectorId,
     ensureCoTemplatesFromDoc,
-    extractCoAssetUrls
+    extractCoAssetUrls,
+    initCommentCharCounter
   };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initCommentCharCounter, { once: true });
+  } else {
+    initCommentCharCounter();
+  }
 })();

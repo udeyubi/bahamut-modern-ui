@@ -4,6 +4,22 @@
 
 ---
 
+## v0.9.4
+
+### 新增功能
+- **頂部導覽列新增「推薦」獨立按鈕**：
+  - 於「訂閱」按鈕右側加回新版導覽列移除的「**推薦**」按鈕，完整沿用 `.main-nav__item` / `.main-nav__btn` / `.tool__icon`、原生 Tooltip 與未登入自動同步隱藏機制，並於 `document_start` 預留版面空間維持 `0px CLS`。
+  - 串接巴哈原生 SharedWorker（`top_bar.html`）讀取 `showNotificationNumber` 第 3 欄未讀推薦數顯示紅點角標，點擊開啟後自動清空並透過 `syncTab({ type: 'light_2' })` 跨分頁同步已讀狀態。
+  - 擴充 `.notice-popover` 為 `notice`（通知）／`subscribe`（訂閱）／`recommend`（推薦）三模式並建立專屬 `#bbRecommendTab`，解析官方 `topBar.php?type=light_2` 推薦列表並以與新版通知／訂閱一致的介面呈現（含未讀高亮、封面圖、看板與時間、載入／空狀態／重試、亮暗主題與底部「看所有推薦」連結），支援「取消訂閱／訂閱他的推薦」（`POST home_follow_set.php`）並同步更新同作者項目狀態；哈啦區單樓推薦（`Co.php`）亦支援點擊直接開啟快速預覽彈窗。
+  - 「通知 ↔ 訂閱 ↔ 推薦」三按鈕間可即時切換不關閉彈窗、無標題或 active 狀態閃爍，重複點擊平滑收合，點擊外部或開啟「聊天／看板／勇者選單」正確關閉。
+
+### 問題修復與架構重構
+- **修正 `B.php` 快速預覽通知（Toastr）位置偏移**：於 `src/page-bridge.js` 的 `ensureCoAssetsLoaded()` 與 `bb:hydrate-posts` 補齊與 `C.php` 一致的 `window.toastr.options`（`toast-top-center`、`showDuration: 60`、`hideDuration: 120`、`tapToDismiss: false`），修正 `B.php` 快速預覽按留言讚／噓、復原 GP/BP 或留言過長警告出現在右上角的問題。
+- **留言字數計數環抽成共用元件**：將 `initCommentCharCounter()` 移至 `src/post-card-shared.js`（加入防重複綁定保護），讓 `B.php` 快速預覽與動態牆留言輸入框同樣即時顯示 `24×24` UTF-8 字數圓環（一般／警告／超字狀態）。
+- **文章卡片與留言區共用 CSS 收斂**：新增 `src/post-card-shared.css`（於 `B.php`、`C.php`、`Co.php` 以 `document_start` 載入），統一收斂作者標頭、特殊文章橫幅、主文貼圖（`240×240`）、行內表情、Twitter/X 嵌入骨架、留言貼圖（`120×120`）／附圖（`160×120`）與 Shimmer、折疊留言列及 `.bb-comment-ring` 樣式；補齊快速預覽主文區（`.bb-x-left`）`img.lazyload` 空白邊框抑制並清除 `content.css` 與 `notice-preview.css` 重複規則，維持既有低 CLS 表現。
+
+---
+
 ## v0.9.3
 
 ### 新增功能

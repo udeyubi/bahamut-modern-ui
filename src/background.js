@@ -26,6 +26,16 @@ const CONTENT_SCRIPTS = [
     runAt: 'document_start'
   },
   {
+    id: 'bb-post-card-shared-css',
+    matches: [
+      'https://forum.gamer.com.tw/B.php*',
+      'https://forum.gamer.com.tw/C.php*',
+      'https://forum.gamer.com.tw/Co.php*'
+    ],
+    css: ['src/post-card-shared.css'],
+    runAt: 'document_start'
+  },
+  {
     id: 'bb-notice-preview-css',
     matches: [
       'https://forum.gamer.com.tw/B.php*',

@@ -171,7 +171,7 @@ html[data-theme="dark"] .notice-popover .member-service__item:hover {
   right: 12px !important;
 }
 
-/* Footer ("查看全部") */
+/* Footer ("查看全部" / "看所有推薦") */
 .notice-popover .member-service__container > a,
 .notice-popover .member-service__more,
 .notice-popover .notice-popover__footer {
@@ -188,6 +188,108 @@ html[data-theme="dark"] .notice-popover .member-service__container > a,
 html[data-theme="dark"] .notice-popover .member-service__more,
 html[data-theme="dark"] .notice-popover .notice-popover__footer {
   border-top-color: #353538 !important;
+}
+
+/* =========================================================
+ * Recommend Tab (#bbRecommendTab) inside .notice-popover
+ * Matches native 通知 / 訂閱 item layout, follow toggle, states
+ * ========================================================= */
+.notice-popover .bb-recommend-item-title {
+  display: inline;
+  font-weight: 600;
+  color: inherit;
+}
+
+.notice-popover .bb-recommend-content .bb-recommend-follow-btn {
+  background-image: url("https://i2.bahamut.com.tw/icon/icon-subcribe-on.svg");
+  background-position: 50% 50%;
+  background-repeat: no-repeat;
+  background-color: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  filter: invert(72%) sepia(3%) saturate(29%) hue-rotate(60deg) brightness(95%) contrast(90%);
+}
+
+.notice-popover .bb-recommend-content .member-service__toolbar:hover .bb-recommend-follow-btn {
+  filter: invert(22%) sepia(62%) saturate(18%) hue-rotate(345deg) brightness(96%) contrast(86%);
+}
+
+html[data-theme="dark"] .notice-popover .bb-recommend-content .member-service__toolbar:hover .bb-recommend-follow-btn {
+  filter: invert(94%) sepia(4%) saturate(80%) hue-rotate(180deg) brightness(102%) contrast(92%);
+}
+
+.notice-popover .bb-recommend-content .member-service__item.mode-silent .bb-recommend-follow-btn,
+.notice-popover .bb-recommend-content .bb-recommend-follow-btn.is-off {
+  background-image: url("https://i2.bahamut.com.tw/icon/icon-subcribe-off.svg");
+}
+
+.notice-popover .bb-recommend-content .bb-recommend-follow-btn:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.notice-popover .bb-recommend-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 44px 20px;
+  text-align: center;
+  font-size: 13.5px;
+  color: #71717a;
+  list-style: none;
+}
+
+html[data-theme="dark"] .notice-popover .bb-recommend-state {
+  color: #a1a1aa;
+}
+
+.notice-popover .bb-recommend-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(17, 126, 150, 0.25);
+  border-top-color: #117e96;
+  border-radius: 50%;
+  animation: bb-recommend-spin 0.7s linear infinite;
+}
+
+html[data-theme="dark"] .notice-popover .bb-recommend-spinner {
+  border-color: rgba(50, 184, 198, 0.25);
+  border-top-color: #32b8c6;
+}
+
+@keyframes bb-recommend-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.notice-popover .bb-recommend-retry {
+  padding: 5px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(17, 126, 150, 0.35);
+  background: rgba(17, 126, 150, 0.1);
+  color: #117e96;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.notice-popover .bb-recommend-retry:hover {
+  background: rgba(17, 126, 150, 0.18);
+}
+
+html[data-theme="dark"] .notice-popover .bb-recommend-retry {
+  border-color: rgba(50, 184, 198, 0.4);
+  background: rgba(50, 184, 198, 0.14);
+  color: #32b8c6;
+}
+
+html[data-theme="dark"] .notice-popover .bb-recommend-retry:hover {
+  background: rgba(50, 184, 198, 0.24);
 }
 
 /* =========================================================
@@ -373,12 +475,13 @@ html[data-theme="dark"] .chat-popover .btn__group {
 
 /* =========================================================
  * Topbar Space Reservation (Zero CLS before/during injection)
- * & Native-Identical Boards + Subscribe Icon Buttons
+ * & Native-Identical Boards + Subscribe + Recommend Icon Buttons
  * ========================================================= */
 ul.main-nav__row {
   --bb-nav-slot: 52px;
   --bb-reserve-boards: 0px;
   --bb-reserve-sub: 0px;
+  --bb-reserve-rec: 0px;
 }
 
 @media (max-width: 767px) {
@@ -395,8 +498,12 @@ ul.main-nav__row:has(> .main-nav__item.notification:not([style*="display:none"])
   --bb-reserve-sub: var(--bb-nav-slot);
 }
 
+ul.main-nav__row:has(> .main-nav__item.notification:not([style*="display:none"]):not([style*="display: none"])):not(:has(> .bb-recommend-nav-item)) {
+  --bb-reserve-rec: var(--bb-nav-slot);
+}
+
 ul.main-nav__row:has(> .main-nav__item.bahamut-now) {
-  padding-left: calc(var(--bb-reserve-boards) + var(--bb-reserve-sub));
+  padding-left: calc(var(--bb-reserve-boards) + var(--bb-reserve-sub) + var(--bb-reserve-rec));
 }
 
 /* Subscription red dot moves from Notification bell to dedicated Subscribe button */
@@ -405,7 +512,8 @@ ul.main-nav__row:has(> .main-nav__item.bahamut-now) {
 }
 
 .tool__icon.bb-boards-nav-icon,
-.tool__icon.bb-subscribe-nav-icon {
+.tool__icon.bb-subscribe-nav-icon,
+.tool__icon.bb-recommend-nav-icon {
   background-color: var(--secondary-text);
   mask-repeat: no-repeat;
   mask-position: center;
@@ -425,23 +533,33 @@ ul.main-nav__row:has(> .main-nav__item.bahamut-now) {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='6.18' cy='17.82' r='2.18'/%3E%3Cpath d='M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56zm0 5.66v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z'/%3E%3C/svg%3E");
 }
 
+.tool__icon.bb-recommend-nav-icon {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 20h3.6V9.5H2V20zm19.5-9.5c0-1-.85-1.85-1.85-1.85h-5.85l.88-4.23.03-.3c0-.38-.16-.73-.41-.98L13.3 2 7.2 8.1c-.34.34-.55.8-.55 1.32v8.73c0 1.02.83 1.85 1.85 1.85h8.35c.77 0 1.43-.46 1.7-1.13l2.8-6.54c.09-.21.15-.44.15-.68v-1.15z'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 20h3.6V9.5H2V20zm19.5-9.5c0-1-.85-1.85-1.85-1.85h-5.85l.88-4.23.03-.3c0-.38-.16-.73-.41-.98L13.3 2 7.2 8.1c-.34.34-.55.8-.55 1.32v8.73c0 1.02.83 1.85 1.85 1.85h8.35c.77 0 1.43-.46 1.7-1.13l2.8-6.54c.09-.21.15-.44.15-.68v-1.15z'/%3E%3C/svg%3E");
+}
+
 .main-nav__btn:hover .tool__icon.bb-boards-nav-icon,
 .main-nav__btn:hover .tool__icon.bb-subscribe-nav-icon,
+.main-nav__btn:hover .tool__icon.bb-recommend-nav-icon,
 .tool__icon.bb-boards-nav-icon.is-active,
-.tool__icon.bb-subscribe-nav-icon.is-active {
+.tool__icon.bb-subscribe-nav-icon.is-active,
+.tool__icon.bb-recommend-nav-icon.is-active {
   background-color: var(--secondary);
 }
 
 .global-container .main-nav-primary-color .tool__icon.bb-boards-nav-icon,
-.global-container .main-nav-primary-color .tool__icon.bb-subscribe-nav-icon {
+.global-container .main-nav-primary-color .tool__icon.bb-subscribe-nav-icon,
+.global-container .main-nav-primary-color .tool__icon.bb-recommend-nav-icon {
   background-image: none;
   background-color: #f7f7f7;
 }
 
 .global-container .main-nav-primary-color .main-nav__btn:hover .tool__icon.bb-boards-nav-icon,
 .global-container .main-nav-primary-color .main-nav__btn:hover .tool__icon.bb-subscribe-nav-icon,
+.global-container .main-nav-primary-color .main-nav__btn:hover .tool__icon.bb-recommend-nav-icon,
 .global-container .main-nav-primary-color .tool__icon.bb-boards-nav-icon.is-active,
-.global-container .main-nav-primary-color .tool__icon.bb-subscribe-nav-icon.is-active {
+.global-container .main-nav-primary-color .tool__icon.bb-subscribe-nav-icon.is-active,
+.global-container .main-nav-primary-color .tool__icon.bb-recommend-nav-icon.is-active {
   background-color: var(--purewhite);
 }
 
