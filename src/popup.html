@@ -69,7 +69,7 @@
           aria-controls="tabPanelUploader"
           data-tab="uploader"
           tabindex="-1"
-        >圖片上傳</button>
+        >圖片管理</button>
       </div>
 
       <!-- Tab Panel 1: General Settings -->
@@ -267,6 +267,53 @@
               <span class="bb-img-history-status" id="imgHistoryStatus" aria-live="polite"></span>
             </div>
             <button type="button" class="bb-btn-primary" id="openImgHistoryBtn">開啟上傳紀錄</button>
+          </div>
+        </section>
+
+        <section class="bb-card" id="assetDrawerSection">
+          <div class="bb-card-head">素材抽屜與貼圖設定</div>
+
+          <label class="bb-row" for="adEnabledToggle">
+            <div class="bb-row-text">
+              <div class="bb-row-title">啟用素材抽屜</div>
+              <div class="bb-row-desc">於快速回文與留言框開啟右側抽屜（符號、小屋圖片、快取圖片、範本）</div>
+            </div>
+            <span class="bb-switch">
+              <input type="checkbox" id="adEnabledToggle" checked />
+              <span class="bb-switch-track"></span>
+            </span>
+          </label>
+
+          <div class="bb-blk-sub" id="adSubSettings">
+            <label class="bb-row bb-row-compact" for="adHideNativeCommentToggle">
+              <div class="bb-row-text">
+                <div class="bb-row-title">隱藏原生表情符號、插入圖片按鈕</div>
+                <div class="bb-row-desc">僅影響留言框，釋放更多輸入空間（由素材抽屜統一開啟）</div>
+              </div>
+              <span class="bb-switch">
+                <input type="checkbox" id="adHideNativeCommentToggle" />
+                <span class="bb-switch-track"></span>
+              </span>
+            </label>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="adRecentLimitInput">
+                <div class="bb-row-title">歷史貼圖張數上限</div>
+                <div class="bb-row-desc">擴充「最近使用」貼圖上限（16–72 張，同步回寫原生前 16 張）</div>
+              </label>
+              <div class="bb-num-wrap">
+                <input
+                  type="number"
+                  class="bb-num-input"
+                  id="adRecentLimitInput"
+                  min="16"
+                  max="72"
+                  step="1"
+                  value="32"
+                />
+                <span class="bb-num-unit">張</span>
+              </div>
+            </div>
           </div>
         </section>
       </div>
