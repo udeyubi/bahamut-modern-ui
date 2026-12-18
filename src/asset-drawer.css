@@ -913,18 +913,11 @@ html[data-theme="dark"] .bb-ad-feedback {
 }
 
 /* ---------- Trigger Button inside Quick Reply .option .toolbar ----------
- * Inherits Bahamut's native `.c-editor__input .option .toolbar button` layout & hover white glow.
- * Only swaps default (#91969D) <-> active (#11AAC1) 24x24 SVGs with zero layout overrides.
+ * Uses native <img> inside native .toolbar button so baseline alignment (0.00px offset),
+ * button height (36.85px), and forum_dark.css img / img:hover white glow are 100% inherited.
  */
 .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn {
   cursor: pointer;
-}
-
-.c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn svg {
-  width: 24px;
-  height: 24px;
-  vertical-align: middle;
-  pointer-events: none;
 }
 
 .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn .bb-drawer-qr-icon--active {
@@ -941,22 +934,15 @@ html[data-theme="dark"] .bb-ad-feedback {
   display: inline-block;
 }
 
-html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn .bb-drawer-qr-icon--default {
-  filter: drop-shadow(0px 0px 1px rgba(51, 204, 204, 0.6));
-}
-
-html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn:hover .bb-drawer-qr-icon--active,
 html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn.is-active .bb-drawer-qr-icon--active {
   filter: drop-shadow(0px 0px 10px rgba(255, 255, 255, 0.6));
 }
 
 /* ---------- Trigger Button inside Comment Box .comment_icon ----------
- * Matches native 24x24 comment_icon links (emoji & image) with 5px right gap.
+ * Matches native 24x24 comment_icon <a><img></a> links with 5px right gap.
  */
 .reply-input .comment_icon .bb-drawer-comment-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
   width: 24px;
   height: 24px;
   margin-right: 5px;
@@ -965,7 +951,7 @@ html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-dra
   flex-shrink: 0;
 }
 
-.reply-input .comment_icon .bb-drawer-comment-btn svg {
+.reply-input .comment_icon .bb-drawer-comment-btn img {
   width: 24px;
   height: 24px;
   display: block;

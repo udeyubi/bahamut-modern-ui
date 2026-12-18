@@ -27,19 +27,28 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
 
   // Matches native Bahamut 36x36 toolbar SVGs (comment_image.svg / comment_image_active.svg):
-  //   Outer rect x=2..34, y=4.4..31.6, corner radius 2.1, stroke thickness 1.2
-  const TOOLBAR_ICON_DEFAULT =
-    '<svg class="bb-drawer-qr-icon--default" viewBox="0 0 36 36" aria-hidden="true">' +
-    '<path fill="#91969D" d="M31.9,4.4H4.1C2.9,4.4,2,5.3,2,6.5v23c0,1.1,1,2.1,2.1,2.1h27.8c1.2,0,2.1-0.9,2.1-2V6.5C34,5.4,33,4.4,31.9,4.4z M21.4,30.4H4.1c-0.5,0-0.9-0.4-0.9-0.9v-23c0-0.5,0.4-0.9,0.9-0.9h17.3V30.4z M32.8,29.5c0,0.5-0.4,0.9-0.9,0.9h-9.3V5.6h9.3c0.5,0,0.9,0.4,0.9,0.9V29.5z"/>' +
-    '<path fill="#91969D" d="M8.4,12.2h8.2c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,12.2,8.4,12.2z"/>' +
-    '<path fill="#91969D" d="M8.4,18.6h8.2c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,18.6,8.4,18.6z"/>' +
-    '<path fill="#91969D" d="M8.4,25h5.8c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,25,8.4,25z"/>' +
-    '</svg>';
+  //   Rendered as <img> data-URI so it inherits 100% of native button img baseline & hover white glow.
+  const TOOLBAR_SVG_DEFAULT_URI =
+    'data:image/svg+xml;charset=utf-8,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">' +
+        '<path fill="#91969D" d="M31.9,4.4H4.1C2.9,4.4,2,5.3,2,6.5v23c0,1.1,1,2.1,2.1,2.1h27.8c1.2,0,2.1-0.9,2.1-2V6.5C34,5.4,33,4.4,31.9,4.4z M21.4,30.4H4.1c-0.5,0-0.9-0.4-0.9-0.9v-23c0-0.5,0.4-0.9,0.9-0.9h17.3V30.4z M32.8,29.5c0,0.5-0.4,0.9-0.9,0.9h-9.3V5.6h9.3c0.5,0,0.9,0.4,0.9,0.9V29.5z"/>' +
+        '<path fill="#91969D" d="M8.4,12.2h8.2c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,12.2,8.4,12.2z"/>' +
+        '<path fill="#91969D" d="M8.4,18.6h8.2c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,18.6,8.4,18.6z"/>' +
+        '<path fill="#91969D" d="M8.4,25h5.8c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,25,8.4,25z"/>' +
+      '</svg>'
+    );
 
-  const TOOLBAR_ICON_ACTIVE =
-    '<svg class="bb-drawer-qr-icon--active" viewBox="0 0 36 36" aria-hidden="true">' +
-    '<path fill="#11AAC1" fill-rule="evenodd" d="M31.9,4.4H4.1C2.9,4.4,2,5.3,2,6.5v23c0,1.2,0.9,2.1,2.1,2.1h27.8c1.2,0,2.1-0.9,2.1-2V6.5C34,5.3,33.1,4.4,31.9,4.4z M14.2,25H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h5.8c0.4,0,0.7,0.3,0.7,0.7S14.6,25,14.2,25z M16.6,18.7H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h8.2c0.4,0,0.7,0.3,0.7,0.7S17,18.7,16.6,18.7z M16.6,12.3H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h8.2c0.4,0,0.7,0.3,0.7,0.7S17,12.3,16.6,12.3z M23.2,29.8h-1.4V6.2h1.4V29.8z"/>' +
-    '</svg>';
+  const TOOLBAR_SVG_ACTIVE_URI =
+    'data:image/svg+xml;charset=utf-8,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">' +
+        '<path fill="#11AAC1" fill-rule="evenodd" d="M31.9,4.4H4.1C2.9,4.4,2,5.3,2,6.5v23c0,1.2,0.9,2.1,2.1,2.1h27.8c1.2,0,2.1-0.9,2.1-2V6.5C34,5.3,33.1,4.4,31.9,4.4z M14.2,25H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h5.8c0.4,0,0.7,0.3,0.7,0.7S14.6,25,14.2,25z M16.6,18.7H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h8.2c0.4,0,0.7,0.3,0.7,0.7S17,18.7,16.6,18.7z M16.6,12.3H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h8.2c0.4,0,0.7,0.3,0.7,0.7S17,12.3,16.6,12.3z M23.2,29.8h-1.4V6.2h1.4V29.8z"/>' +
+      '</svg>'
+    );
+
+  const TOOLBAR_ICON_DEFAULT = `<img class="bb-drawer-qr-icon--default" src="${TOOLBAR_SVG_DEFAULT_URI}" alt="">`;
+  const TOOLBAR_ICON_ACTIVE = `<img class="bb-drawer-qr-icon--active" src="${TOOLBAR_SVG_ACTIVE_URI}" alt="">`;
 
   const historyStore = CORE?.createHistoryStore ? CORE.createHistoryStore() : null;
 
@@ -1077,7 +1086,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'toolbarBtn bb-drawer-qr-btn';
-    btn.dataset.bbAdRev = '4';
+    btn.dataset.bbAdRev = '5';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
     btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
@@ -1100,7 +1109,7 @@
     const btn = document.createElement('a');
     btn.href = 'javascript:;';
     btn.className = 'bb-drawer-comment-btn';
-    btn.dataset.bbAdRev = '4';
+    btn.dataset.bbAdRev = '5';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
     btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
