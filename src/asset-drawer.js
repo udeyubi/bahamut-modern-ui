@@ -1,0 +1,1153 @@
+(() => {
+  'use strict';
+
+  if (window.__bbAssetDrawerInit) return;
+  window.__bbAssetDrawerInit = true;
+
+  const CORE = globalThis.BahaImageUploaderCore;
+  const TEMPLATES_KEY = 'bb_user_templates_v1';
+  const RECENT_STICKERS_KEY = 'hahamut_stickered';
+  const EMOTION_COUNT = 43;
+  const CACHE_PAGE_SIZE = 30;
+  const MAX_TEMPLATES = 200;
+
+  const KLIPY_BASE = 'https://api.klipy.com/v2';
+  const KLIPY_KEY = 'QRiqwlquheuKNmYOlsJ3NMcc8iOIvopLzcK8qyoy1gYUdIUwSOH17cglwdX7hr6e';
+
+  const DRAWER_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="M8 9h3"/><path d="M8 13h3"/><path d="M8 17h2"/></svg>';
+
+  const historyStore = CORE?.createHistoryStore ? CORE.createHistoryStore() : null;
+
+  let drawerEl = null;
+  let isOpen = false;
+  let activeTab = 'symbols'; // symbols | home | cache | templates
+  let activeSymbolSub = 'emoticon'; // emoticon | gif | sticker
+  let lastTarget = null;
+  let bridgeSeq = 0;
+  let feedbackTimer = null;
+
+  // Lazy-load state per tab
+  let emoticonsBuilt = false;
+
+  let gifQuery = '';
+  let gifNext = '';
+  let gifLoading = false;
+  let gifLoadedOnce = false;
+  let gifSearchTimer = null;
+
+  let stickerPacks = null;
+  let stickerLoading = false;
+  let selectedPackId = 'recent';
+
+  let homePage = 1;
+  let homeHasMore = true;
+  let homeLoading = false;
+  let homeLoadedOnce = false;
+
+  let cacheList = [];
+  let cacheShown = 0;
+
+  let templatesList = [];
+  let templatesLoaded = false;
+
+  // ---------- Storage Helpers ----------
+  function storageLocalGet(defaults) {
+    return new Promise((resolve) => {
+      try {
+        if (!chrome?.storage?.local) {
+          resolve(defaults);
+          return;
+        }
+        chrome.storage.local.get(defaults, (res) => {
+          resolve(chrome.runtime?.lastError ? defaults : res || defaults);
+        });
+      } catch (_) {
+        resolve(defaults);
+      }
+    });
+  }
+
+  function storageLocalSet(payload) {
+    return new Promise((resolve, reject) => {
+      try {
+        if (!chrome?.storage?.local) {
+          resolve();
+          return;
+        }
+        chrome.storage.local.set(payload, () => {
+          if (chrome.runtime?.lastError) {
+            reject(new Error(chrome.runtime.lastError.message || 'Storage error'));
+          } else {
+            resolve();
+          }
+        });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  // ---------- Clipboard Fallback ----------
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---------- MAIN-world Bridge ----------
+  function callPageBridge(eventName, detail) {
+    const requestId = `bb_ad_${++bridgeSeq}_${Date.now()}`;
+    let response = null;
+    const onResponse = (ev) => {
+      if (ev?.detail?.requestId === requestId) {
+        response = ev.detail;
+      }
+    };
+    window.addEventListener('bb:img-rte-response', onResponse);
+    try {
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { ...detail, requestId } }));
+    } finally {
+      window.removeEventListener('bb:img-rte-response', onResponse);
+    }
+    return response;
+  }
+
+  function queryRte({ requireVisible = true } = {}) {
+    if (!document.getElementById('editor')) return null;
+    const res = callPageBridge('bb:img-rte-query', {});
+    if (!res?.available) return null;
+    if (requireVisible && !res.visible) return null;
+    return res;
+  }
+
+  function targetFromElement(element) {
+    if (!(element instanceof HTMLTextAreaElement) || element.readOnly || element.disabled) return null;
+    if (element.closest('.bb-asset-drawer')) return null;
+    if (element.id === 'source' && queryRte({ requireVisible: false })) return { kind: 'rte' };
+    return { kind: 'textarea', el: element };
+  }
+
+  function resolveTarget() {
+    if (lastTarget?.kind === 'rte' && queryRte({ requireVisible: true })) {
+      return { kind: 'rte' };
+    }
+    if (
+      lastTarget?.kind === 'textarea' &&
+      lastTarget.el.isConnected &&
+      !lastTarget.el.readOnly &&
+      !lastTarget.el.disabled
+    ) {
+      return lastTarget;
+    }
+    if (queryRte({ requireVisible: true })) return { kind: 'rte' };
+    const comment = document.querySelector('.reply-input textarea.content-edit:not([readonly]):not([disabled])');
+    return comment ? { kind: 'textarea', el: comment } : null;
+  }
+
+  function getTargetLabel(target) {
+    if (!target) return '未聚焦（將複製）';
+    if (target.kind === 'rte') return '快速回文';
+    return target.el.closest('.reply-input') ? '留言框' : '輸入框';
+  }
+
+  function updateTargetPill() {
+    if (!drawerEl) return;
+    const pill = drawerEl.querySelector('.bb-ad-target-pill');
+    if (pill) {
+      pill.textContent = `目標：${getTargetLabel(resolveTarget())}`;
+    }
+  }
+
+  function setFeedback(msg) {
+    if (!drawerEl) return;
+    const el = drawerEl.querySelector('.bb-ad-feedback');
+    if (!el) return;
+    el.textContent = msg;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => {
+      if (el) el.textContent = '點擊素材即可插入';
+    }, 2400);
+  }
+
+  function insertTextareaValue(textarea, text) {
+    textarea.focus();
+    const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length;
+    const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length;
+    textarea.setRangeText(text, start, end, 'end');
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  async function insertMediaUrl(url, { inline = false, emotionId = null, label = '圖片' } = {}) {
+    const target = resolveTarget();
+    let ok = false;
+    try {
+      if (target?.kind === 'rte') {
+        const res = callPageBridge('bb:img-rte-insert', { url, inline, emotionId });
+        ok = Boolean(res?.ok);
+      } else if (target?.kind === 'textarea' && target.el.isConnected && !target.el.readOnly && !target.el.disabled) {
+        const suffix = target.el.closest('.reply-input') ? ' ' : '\n';
+        insertTextareaValue(target.el, `${url}${suffix}`);
+        ok = true;
+      }
+    } catch (_) {
+      ok = false;
+    }
+
+    if (ok) {
+      setFeedback(`已插入${label}`);
+    } else {
+      const copied = await copyToClipboard(url);
+      setFeedback(copied ? `未聚焦編輯框，已複製${label}網址` : '找不到可插入的編輯框');
+    }
+    updateTargetPill();
+  }
+
+  async function insertPlainText(text, label = '範本') {
+    const target = resolveTarget();
+    let ok = false;
+    try {
+      if (target?.kind === 'rte') {
+        const res = callPageBridge('bb:img-rte-insert-text', { text });
+        ok = Boolean(res?.ok);
+      } else if (target?.kind === 'textarea' && target.el.isConnected && !target.el.readOnly && !target.el.disabled) {
+        insertTextareaValue(target.el, text);
+        ok = true;
+      }
+    } catch (_) {
+      ok = false;
+    }
+
+    if (ok) {
+      setFeedback(`已插入${label}`);
+    } else {
+      const copied = await copyToClipboard(text);
+      setFeedback(copied ? `未聚焦編輯框，已複製${label}內容` : '找不到可插入的編輯框');
+    }
+    updateTargetPill();
+  }
+
+  // ---------- Wheel Lock ----------
+  function attachWheelLock(root) {
+    if (typeof globalThis.BetterBahaShared?.attachModalWheelLock === 'function') {
+      globalThis.BetterBahaShared.attachModalWheelLock(root);
+      return;
+    }
+    if (!root || root._bbWheelLockAttached) return;
+    root._bbWheelLockAttached = true;
+    root.addEventListener(
+      'wheel',
+      (e) => {
+        let el = e.target;
+        while (el && el !== root) {
+          const cs = getComputedStyle(el);
+          const scrollable =
+            (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
+            el.scrollHeight > el.clientHeight + 1;
+          if (scrollable) {
+            const atTop = el.scrollTop <= 0 && e.deltaY < 0;
+            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0;
+            if (atTop || atBottom) e.preventDefault();
+            return;
+          }
+          el = el.parentElement;
+        }
+        e.preventDefault();
+      },
+      { passive: false }
+    );
+  }
+
+  // ---------- Build Drawer DOM ----------
+  function ensureDrawer() {
+    if (drawerEl && drawerEl.isConnected) return drawerEl;
+    if (!document.body) return null;
+
+    const el = document.createElement('aside');
+    el.className = 'bb-asset-drawer';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', '素材抽屜');
+    el.innerHTML = `
+      <div class="bb-ad-header">
+        <div class="bb-ad-title-group">
+          <span class="bb-ad-title-icon">${DRAWER_ICON}</span>
+          <h2 class="bb-ad-title">素材抽屜</h2>
+          <span class="bb-ad-target-pill">目標：快速回文</span>
+        </div>
+        <button type="button" class="bb-ad-close" title="關閉 (Esc)" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="bb-ad-tabs" role="tablist">
+        <button type="button" class="bb-ad-tab is-active" role="tab" data-tab="symbols" aria-selected="true">符號</button>
+        <button type="button" class="bb-ad-tab" role="tab" data-tab="home" aria-selected="false">小屋圖片</button>
+        <button type="button" class="bb-ad-tab" role="tab" data-tab="cache" aria-selected="false">快取圖片</button>
+        <button type="button" class="bb-ad-tab" role="tab" data-tab="templates" aria-selected="false">範本</button>
+      </div>
+
+      <div class="bb-ad-body">
+        <!-- Tab 1: 符號 (表情 / GIF / 貼圖) -->
+        <div class="bb-ad-panel" data-panel="symbols">
+          <div class="bb-ad-subtabs">
+            <button type="button" class="bb-ad-subtab is-active" data-sub="emoticon">表情符號</button>
+            <button type="button" class="bb-ad-subtab" data-sub="gif">GIF</button>
+            <button type="button" class="bb-ad-subtab" data-sub="sticker">貼圖</button>
+          </div>
+
+          <!-- Sub 1: Emoticons -->
+          <div class="bb-ad-panel" data-subpanel="emoticon">
+            <div class="bb-ad-scroll">
+              <div class="bb-ad-emotion-grid" data-emotion-grid></div>
+            </div>
+          </div>
+
+          <!-- Sub 2: GIF -->
+          <div class="bb-ad-panel" data-subpanel="gif" hidden>
+            <div class="bb-ad-search-bar">
+              <input type="search" class="bb-ad-input" data-gif-search placeholder="搜尋 GIF（例如：貓咪、加油、笑死）" />
+            </div>
+            <div class="bb-ad-scroll">
+              <div class="bb-ad-gif-grid" data-gif-grid></div>
+              <div class="bb-ad-state" data-gif-state hidden></div>
+              <button type="button" class="bb-ad-btn bb-ad-more-btn" data-gif-more hidden>載入更多 GIF</button>
+            </div>
+          </div>
+
+          <!-- Sub 3: Stickers -->
+          <div class="bb-ad-panel" data-subpanel="sticker" hidden>
+            <div class="bb-ad-pack-strip" data-sticker-packs hidden></div>
+            <div class="bb-ad-scroll">
+              <p class="bb-ad-pack-title" data-sticker-title hidden></p>
+              <div class="bb-ad-sticker-grid" data-sticker-grid></div>
+              <div class="bb-ad-state" data-sticker-state hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 小屋圖片 -->
+        <div class="bb-ad-panel" data-panel="home" hidden>
+          <div class="bb-ad-scroll">
+            <div class="bb-ad-img-grid" data-home-grid></div>
+            <div class="bb-ad-state" data-home-state hidden></div>
+            <button type="button" class="bb-ad-btn bb-ad-more-btn" data-home-more hidden>載入更多小屋圖片</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: 快取圖片 (Insert-only) -->
+        <div class="bb-ad-panel" data-panel="cache" hidden>
+          <div class="bb-ad-scroll">
+            <div class="bb-ad-img-grid" data-cache-grid></div>
+            <div class="bb-ad-state" data-cache-state hidden></div>
+            <button type="button" class="bb-ad-btn bb-ad-more-btn" data-cache-more hidden>載入更多快取圖片</button>
+          </div>
+        </div>
+
+        <!-- Tab 4: 範本 -->
+        <div class="bb-ad-panel" data-panel="templates" hidden>
+          <div class="bb-ad-tpl-toolbar">
+            <span class="bb-ad-tpl-count" data-tpl-count>共 0 個範本</span>
+            <button type="button" class="bb-ad-btn bb-ad-btn--primary" data-tpl-toggle-form>+ 新增範本</button>
+          </div>
+          <form class="bb-ad-tpl-form" data-tpl-form hidden>
+            <input type="text" class="bb-ad-input" data-tpl-title maxlength="60" placeholder="範本標題（選填，留空將自動擷取首行）" />
+            <textarea class="bb-ad-textarea" data-tpl-content placeholder="輸入要儲存的預設文本內容（支援多行）…"></textarea>
+            <div class="bb-ad-tpl-form-actions">
+              <button type="button" class="bb-ad-btn" data-tpl-cancel>取消</button>
+              <button type="submit" class="bb-ad-btn bb-ad-btn--primary" data-tpl-save>儲存範本</button>
+            </div>
+          </form>
+          <div class="bb-ad-scroll">
+            <div class="bb-ad-tpl-list" data-tpl-list></div>
+            <div class="bb-ad-state" data-tpl-empty hidden>尚未建立任何範本。點上方「+ 新增範本」即可儲存常用文字，點選即可自動插入。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bb-ad-footer">
+        <span class="bb-ad-feedback">點擊素材即可插入</span>
+        <span>Esc 關閉</span>
+      </div>
+    `;
+
+    attachWheelLock(el);
+
+    // Close button
+    el.querySelector('.bb-ad-close').addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeDrawer();
+    });
+
+    // Main tab switching
+    el.querySelectorAll('.bb-ad-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchTab(btn.dataset.tab);
+      });
+    });
+
+    // Symbol sub-tab switching
+    el.querySelectorAll('.bb-ad-subtab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchSymbolSub(btn.dataset.sub);
+      });
+    });
+
+    // GIF search & Load More
+    const gifSearchInput = el.querySelector('[data-gif-search]');
+    gifSearchInput.addEventListener('input', () => {
+      clearTimeout(gifSearchTimer);
+      const val = gifSearchInput.value.trim();
+      gifSearchTimer = setTimeout(() => {
+        void loadGifs({ query: val, reset: true });
+      }, 320);
+    });
+    el.querySelector('[data-gif-more]').addEventListener('click', () => {
+      if (gifNext && !gifLoading) {
+        void loadGifs({ query: gifQuery, reset: false });
+      }
+    });
+
+    // Home images Load More
+    el.querySelector('[data-home-more]').addEventListener('click', () => {
+      if (homeHasMore && !homeLoading) {
+        void loadHomeImages();
+      }
+    });
+
+    // Cache images Load More
+    el.querySelector('[data-cache-more]').addEventListener('click', () => {
+      renderCacheMore();
+    });
+
+    // Template form events
+    const tplForm = el.querySelector('[data-tpl-form]');
+    const tplToggleBtn = el.querySelector('[data-tpl-toggle-form]');
+    const tplTitleInput = el.querySelector('[data-tpl-title]');
+    const tplContentInput = el.querySelector('[data-tpl-content]');
+    const tplCancelBtn = el.querySelector('[data-tpl-cancel]');
+
+    const closeTplForm = () => {
+      tplForm.hidden = true;
+      tplTitleInput.value = '';
+      tplContentInput.value = '';
+    };
+
+    tplToggleBtn.addEventListener('click', () => {
+      tplForm.hidden = !tplForm.hidden;
+      if (!tplForm.hidden) {
+        tplTitleInput.focus();
+      }
+    });
+    tplCancelBtn.addEventListener('click', closeTplForm);
+    tplForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const content = tplContentInput.value.replace(/\r\n/g, '\n');
+      if (!content.trim()) {
+        tplContentInput.focus();
+        return;
+      }
+      const rawTitle = tplTitleInput.value.trim();
+      const fallbackTitle = content.trim().split('\n')[0].slice(0, 28);
+      const entry = {
+        id: `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: rawTitle || fallbackTitle || '未命名範本',
+        content,
+        createdAt: Date.now()
+      };
+      templatesList = [entry, ...templatesList].slice(0, MAX_TEMPLATES);
+      await saveTemplates();
+      renderTemplates();
+      closeTplForm();
+      setFeedback('已儲存範本');
+    });
+
+    document.body.appendChild(el);
+    drawerEl = el;
+    return el;
+  }
+
+  // ---------- Tab 1a: Emoticons ----------
+  function ensureEmoticons() {
+    if (emoticonsBuilt || !drawerEl) return;
+    emoticonsBuilt = true;
+    const grid = drawerEl.querySelector('[data-emotion-grid]');
+    const frag = document.createDocumentFragment();
+    for (let i = 1; i <= EMOTION_COUNT; i++) {
+      const url = `https://i2.bahamut.com.tw/editor/emotion/${i}.gif`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bb-ad-emotion-btn';
+      btn.title = `表情 #${i}`;
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.src = url;
+      img.alt = '';
+      btn.appendChild(img);
+      btn.addEventListener('click', () => {
+        void insertMediaUrl(url, { inline: true, emotionId: i, label: '表情符號' });
+      });
+      frag.appendChild(btn);
+    }
+    grid.appendChild(frag);
+  }
+
+  // ---------- Tab 1b: GIF (Klipy) ----------
+  async function loadGifs({ query = '', reset = false } = {}) {
+    if (!drawerEl || gifLoading) return;
+    gifLoading = true;
+    const grid = drawerEl.querySelector('[data-gif-grid]');
+    const stateEl = drawerEl.querySelector('[data-gif-state]');
+    const moreBtn = drawerEl.querySelector('[data-gif-more]');
+
+    if (reset) {
+      gifQuery = query;
+      gifNext = '';
+      grid.innerHTML = '';
+      moreBtn.hidden = true;
+      stateEl.hidden = false;
+      stateEl.textContent = query ? `搜尋「${query}」GIF 中…` : '載入熱門 GIF 中…';
+    }
+
+    try {
+      const params = new URLSearchParams({
+        key: KLIPY_KEY,
+        locale: 'zh_TW',
+        country: 'TW',
+        contentfilter: 'off',
+        media_filter: 'tinygif,gif'
+      });
+      if (gifQuery) params.set('q', gifQuery);
+      if (!reset && gifNext) params.set('pos', gifNext);
+
+      const endpoint = gifQuery ? `${KLIPY_BASE}/search` : `${KLIPY_BASE}/featured`;
+      const res = await fetch(`${endpoint}?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const results = Array.isArray(data?.results) ? data.results : [];
+      gifNext = typeof data?.next === 'string' ? data.next : '';
+      gifLoadedOnce = true;
+
+      if (reset && results.length === 0) {
+        stateEl.hidden = false;
+        stateEl.textContent = gifQuery ? `找不到「${gifQuery}」相關的 GIF` : '目前沒有可顯示的 GIF';
+        moreBtn.hidden = true;
+        return;
+      }
+
+      stateEl.hidden = true;
+      const frag = document.createDocumentFragment();
+      for (const item of results) {
+        const previewUrl = item?.media_formats?.tinygif?.url || item?.media_formats?.gif?.url;
+        const fullUrl = item?.media_formats?.gif?.url || previewUrl;
+        if (!previewUrl || !fullUrl) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bb-ad-gif-tile';
+        btn.title = '點擊插入 GIF';
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.src = previewUrl;
+        img.alt = '';
+        btn.appendChild(img);
+        btn.addEventListener('click', () => {
+          void insertMediaUrl(fullUrl, { label: 'GIF' });
+        });
+        frag.appendChild(btn);
+      }
+      grid.appendChild(frag);
+      moreBtn.hidden = !gifNext;
+    } catch (_) {
+      if (reset) {
+        stateEl.hidden = false;
+        stateEl.textContent = '載入 GIF 失敗，請稍後再試';
+      }
+    } finally {
+      gifLoading = false;
+    }
+  }
+
+  // ---------- Tab 1c: Stickers ----------
+  function readRecentStickers() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RECENT_STICKERS_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function recordRecentSticker(packId, stickerId) {
+    try {
+      const list = readRecentStickers().filter(
+        (item) => !(String(item.sticker_group) === String(packId) && String(item.sticker_img) === String(stickerId))
+      );
+      list.unshift({ sticker_group: Number(packId), sticker_img: String(stickerId) });
+      localStorage.setItem(RECENT_STICKERS_KEY, JSON.stringify(list.slice(0, 16)));
+    } catch (_) {}
+  }
+
+  function renderSelectedStickerPack() {
+    if (!drawerEl || !stickerPacks) return;
+    const strip = drawerEl.querySelector('[data-sticker-packs]');
+    const titleEl = drawerEl.querySelector('[data-sticker-title]');
+    const grid = drawerEl.querySelector('[data-sticker-grid]');
+    const stateEl = drawerEl.querySelector('[data-sticker-state]');
+
+    strip.querySelectorAll('.bb-ad-pack-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.packId === String(selectedPackId));
+    });
+
+    grid.innerHTML = '';
+    stateEl.hidden = true;
+
+    let items = [];
+    if (selectedPackId === 'recent') {
+      titleEl.textContent = '最近使用的貼圖';
+      titleEl.hidden = false;
+      const validIds = new Set(stickerPacks.map((p) => String(p.id)));
+      items = readRecentStickers()
+        .filter((r) => validIds.has(String(r.sticker_group)))
+        .map((r) => ({ packId: r.sticker_group, sid: r.sticker_img }));
+      if (!items.length) {
+        stateEl.hidden = false;
+        stateEl.textContent = '尚無最近使用的貼圖，請從上方切換貼圖包。';
+        return;
+      }
+    } else {
+      const pack = stickerPacks.find((p) => String(p.id) === String(selectedPackId));
+      if (!pack) return;
+      titleEl.textContent = pack.name || `貼圖包 #${pack.id}`;
+      titleEl.hidden = false;
+      items = (pack.stickers || []).map((sid) => ({ packId: pack.id, sid }));
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const { packId, sid } of items) {
+      const url = `https://im.bahamut.com.tw/sticker/${packId}/${sid}.png`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bb-ad-sticker-btn';
+      btn.title = '點擊插入貼圖';
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.src = url;
+      img.alt = '';
+      btn.appendChild(img);
+      btn.addEventListener('click', () => {
+        recordRecentSticker(packId, sid);
+        void insertMediaUrl(url, { label: '貼圖' });
+      });
+      frag.appendChild(btn);
+    }
+    grid.appendChild(frag);
+  }
+
+  async function loadStickers() {
+    if (!drawerEl || stickerLoading || stickerPacks !== null) return;
+    stickerLoading = true;
+    const strip = drawerEl.querySelector('[data-sticker-packs]');
+    const stateEl = drawerEl.querySelector('[data-sticker-state]');
+    stateEl.hidden = false;
+    stateEl.textContent = '載入我的貼圖中…';
+
+    try {
+      const res = await fetch('https://api.gamer.com.tw/sticker/v1/my_stickers.php', {
+        credentials: 'include'
+      });
+      const json = await res.json();
+      if (json?.error) {
+        stateEl.textContent = json.error.message || '請先登入巴哈姆特以載入貼圖';
+        return;
+      }
+      const list = Array.isArray(json?.data?.list) ? json.data.list.filter((p) => p && p.visible !== false) : [];
+      stickerPacks = list;
+      if (!list.length) {
+        stateEl.textContent = '尚未擁有任何貼圖包';
+        return;
+      }
+
+      strip.innerHTML = '';
+      const recentBtn = document.createElement('button');
+      recentBtn.type = 'button';
+      recentBtn.className = 'bb-ad-pack-btn';
+      recentBtn.dataset.packId = 'recent';
+      recentBtn.title = '最近使用';
+      recentBtn.textContent = '最近';
+      recentBtn.addEventListener('click', () => {
+        selectedPackId = 'recent';
+        renderSelectedStickerPack();
+      });
+      strip.appendChild(recentBtn);
+
+      for (const pack of list) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bb-ad-pack-btn';
+        btn.dataset.packId = String(pack.id);
+        btn.title = pack.name || `貼圖包 #${pack.id}`;
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.src = `https://im.bahamut.com.tw/sticker/${pack.id}/sticker_${pack.id}.png`;
+        img.alt = '';
+        btn.appendChild(img);
+        btn.addEventListener('click', () => {
+          selectedPackId = String(pack.id);
+          renderSelectedStickerPack();
+        });
+        strip.appendChild(btn);
+      }
+      strip.hidden = false;
+
+      const hasRecent = readRecentStickers().length > 0;
+      selectedPackId = hasRecent ? 'recent' : String(list[0].id);
+      renderSelectedStickerPack();
+    } catch (_) {
+      stateEl.textContent = '載入貼圖失敗，請確認已登入巴哈姆特';
+    } finally {
+      stickerLoading = false;
+    }
+  }
+
+  // ---------- Tab 2: 小屋圖片 (truth_image_list.php) ----------
+  async function loadHomeImages() {
+    if (!drawerEl || homeLoading || !homeHasMore) return;
+    homeLoading = true;
+    const grid = drawerEl.querySelector('[data-home-grid]');
+    const stateEl = drawerEl.querySelector('[data-home-state]');
+    const moreBtn = drawerEl.querySelector('[data-home-more]');
+
+    if (!homeLoadedOnce) {
+      stateEl.hidden = false;
+      stateEl.textContent = '載入小屋圖片中…';
+    }
+    moreBtn.disabled = true;
+
+    try {
+      const res = await fetch(`https://api.gamer.com.tw/ajax/common/truth_image_list.php?p=${homePage}`, {
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (data && !Array.isArray(data) && data.code === 0) {
+        if (data.message === 'ERR_NOLOGIN') {
+          stateEl.hidden = false;
+          stateEl.textContent = '請先登入巴哈姆特以檢視小屋圖片';
+          homeHasMore = false;
+          moreBtn.hidden = true;
+          return;
+        }
+        if (data.message === 'ERR_EMPTY') {
+          homeHasMore = false;
+          moreBtn.hidden = true;
+          if (!homeLoadedOnce) {
+            stateEl.hidden = false;
+            stateEl.textContent = '小屋目前沒有已上傳的圖片';
+          }
+          return;
+        }
+      }
+
+      const list = Array.isArray(data) ? data : [];
+      homeLoadedOnce = true;
+      homePage += 1;
+      homeHasMore = list.length >= 16;
+
+      if (!list.length && grid.children.length === 0) {
+        stateEl.hidden = false;
+        stateEl.textContent = '小屋目前沒有已上傳的圖片';
+        moreBtn.hidden = true;
+        return;
+      }
+
+      stateEl.hidden = true;
+      const frag = document.createDocumentFragment();
+      for (const item of list) {
+        if (!item?.url) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bb-ad-img-tile';
+        btn.title = '點擊插入小屋圖片';
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.src = item.thumb_url || item.url;
+        img.alt = '';
+        const overlay = document.createElement('span');
+        overlay.className = 'bb-ad-img-tile__overlay';
+        overlay.textContent = '插入';
+        btn.append(img, overlay);
+        btn.addEventListener('click', () => {
+          void insertMediaUrl(item.url, { label: '小屋圖片' });
+        });
+        frag.appendChild(btn);
+      }
+      grid.appendChild(frag);
+      moreBtn.hidden = !homeHasMore;
+    } catch (_) {
+      if (!homeLoadedOnce) {
+        stateEl.hidden = false;
+        stateEl.textContent = '載入小屋圖片失敗，請稍後再試';
+      }
+    } finally {
+      homeLoading = false;
+      moreBtn.disabled = false;
+    }
+  }
+
+  // ---------- Tab 3: 快取圖片 (Insert-Only) ----------
+  function renderCacheMore() {
+    if (!drawerEl) return;
+    const grid = drawerEl.querySelector('[data-cache-grid]');
+    const stateEl = drawerEl.querySelector('[data-cache-state]');
+    const moreBtn = drawerEl.querySelector('[data-cache-more]');
+
+    if (!cacheList.length) {
+      grid.innerHTML = '';
+      stateEl.hidden = false;
+      stateEl.textContent = '還沒有快取圖片。在編輯框貼上或拖曳圖片上傳後，會自動儲存在這裡供快速插入。';
+      moreBtn.hidden = true;
+      return;
+    }
+
+    stateEl.hidden = true;
+    const slice = cacheList.slice(cacheShown, cacheShown + CACHE_PAGE_SIZE);
+    const frag = document.createDocumentFragment();
+    for (const item of slice) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bb-ad-img-tile';
+      btn.title = '點擊插入快取圖片';
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.src = item.url;
+      img.alt = '';
+      const overlay = document.createElement('span');
+      overlay.className = 'bb-ad-img-tile__overlay';
+      overlay.textContent = '插入';
+      btn.append(img, overlay);
+      btn.addEventListener('click', () => {
+        void insertMediaUrl(item.url, { label: '快取圖片' });
+      });
+      frag.appendChild(btn);
+    }
+    grid.appendChild(frag);
+    cacheShown = Math.min(cacheShown + CACHE_PAGE_SIZE, cacheList.length);
+    moreBtn.hidden = cacheShown >= cacheList.length;
+  }
+
+  async function refreshCacheImages() {
+    if (!drawerEl) return;
+    const grid = drawerEl.querySelector('[data-cache-grid]');
+    grid.innerHTML = '';
+    cacheShown = 0;
+    try {
+      cacheList = historyStore ? await historyStore.load() : [];
+    } catch (_) {
+      cacheList = [];
+    }
+    renderCacheMore();
+  }
+
+  // ---------- Tab 4: 範本 (Custom User Text Templates) ----------
+  function sanitizeTemplates(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((item) => item && typeof item.content === 'string' && item.content.trim())
+      .slice(0, MAX_TEMPLATES)
+      .map((item) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, 60) : item.content.trim().split('\n')[0].slice(0, 28),
+        content: item.content,
+        createdAt: Number(item.createdAt) || Date.now()
+      }));
+  }
+
+  async function loadTemplates() {
+    const res = await storageLocalGet({ [TEMPLATES_KEY]: [] });
+    templatesList = sanitizeTemplates(res?.[TEMPLATES_KEY]);
+    templatesLoaded = true;
+    renderTemplates();
+  }
+
+  async function saveTemplates() {
+    await storageLocalSet({ [TEMPLATES_KEY]: templatesList });
+  }
+
+  function renderTemplates() {
+    if (!drawerEl) return;
+    const listEl = drawerEl.querySelector('[data-tpl-list]');
+    const emptyEl = drawerEl.querySelector('[data-tpl-empty]');
+    const countEl = drawerEl.querySelector('[data-tpl-count]');
+
+    countEl.textContent = `共 ${templatesList.length} 個範本`;
+    listEl.innerHTML = '';
+    emptyEl.hidden = templatesList.length > 0;
+
+    const frag = document.createDocumentFragment();
+    for (const tpl of templatesList) {
+      const card = document.createElement('div');
+      card.className = 'bb-ad-tpl-card';
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.title = '點擊插入此範本';
+
+      const main = document.createElement('div');
+      main.className = 'bb-ad-tpl-card__main';
+
+      const title = document.createElement('div');
+      title.className = 'bb-ad-tpl-card__title';
+      title.textContent = tpl.title;
+
+      const preview = document.createElement('div');
+      preview.className = 'bb-ad-tpl-card__preview';
+      preview.textContent = tpl.content;
+
+      main.append(title, preview);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'bb-ad-tpl-card__del';
+      delBtn.title = '刪除此範本';
+      delBtn.setAttribute('aria-label', '刪除範本');
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        templatesList = templatesList.filter((item) => item.id !== tpl.id);
+        await saveTemplates();
+        renderTemplates();
+        setFeedback('已刪除範本');
+      });
+
+      card.addEventListener('click', () => {
+        void insertPlainText(tpl.content, `範本「${tpl.title}」`);
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          void insertPlainText(tpl.content, `範本「${tpl.title}」`);
+        }
+      });
+
+      card.append(main, delBtn);
+      frag.appendChild(card);
+    }
+    listEl.appendChild(frag);
+  }
+
+  // ---------- Tab & Drawer Controls ----------
+  function switchSymbolSub(sub) {
+    activeSymbolSub = sub;
+    if (!drawerEl) return;
+    drawerEl.querySelectorAll('.bb-ad-subtab').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.sub === sub);
+    });
+    drawerEl.querySelectorAll('[data-subpanel]').forEach((panel) => {
+      panel.hidden = panel.dataset.subpanel !== sub;
+    });
+    if (sub === 'emoticon') ensureEmoticons();
+    else if (sub === 'gif' && !gifLoadedOnce) void loadGifs({ query: gifQuery, reset: true });
+    else if (sub === 'sticker') void loadStickers();
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    if (!drawerEl) return;
+    drawerEl.querySelectorAll('.bb-ad-tab').forEach((btn) => {
+      const active = btn.dataset.tab === tab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    drawerEl.querySelectorAll('[data-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.panel !== tab;
+    });
+
+    if (tab === 'symbols') switchSymbolSub(activeSymbolSub);
+    else if (tab === 'home' && !homeLoadedOnce) void loadHomeImages();
+    else if (tab === 'cache') void refreshCacheImages();
+    else if (tab === 'templates') {
+      if (!templatesLoaded) void loadTemplates();
+      else renderTemplates();
+    }
+  }
+
+  function syncTriggerActiveState() {
+    document.querySelectorAll('.bb-drawer-qr-btn, .bb-drawer-quicktool-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', isOpen);
+    });
+  }
+
+  function openDrawer({ tab = null } = {}) {
+    const el = ensureDrawer();
+    if (!el) return;
+    isOpen = true;
+    updateTargetPill();
+    switchTab(tab || activeTab);
+    requestAnimationFrame(() => {
+      if (isOpen && drawerEl) {
+        drawerEl.classList.add('bb-open');
+      }
+    });
+    syncTriggerActiveState();
+  }
+
+  function closeDrawer() {
+    isOpen = false;
+    if (drawerEl) {
+      drawerEl.classList.remove('bb-open');
+    }
+    syncTriggerActiveState();
+  }
+
+  function toggleDrawer(opts = {}) {
+    if (isOpen) closeDrawer();
+    else openDrawer(opts);
+  }
+
+  // ---------- Inject Triggers (Quick Reply toolbar + Right .baha_quicktool) ----------
+  function injectQuickReplyTrigger() {
+    const toolbar = document.querySelector('.c-quick-reply .c-editor__input .option .toolbar');
+    if (!toolbar || toolbar.querySelector('.bb-drawer-qr-btn')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toolbarBtn bb-drawer-qr-btn';
+    btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
+    btn.setAttribute('aria-label', '開啟素材抽屜');
+    btn.innerHTML = DRAWER_ICON;
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      lastTarget = { kind: 'rte' };
+      toggleDrawer();
+    });
+    toolbar.appendChild(btn);
+  }
+
+  function injectQuickToolTrigger() {
+    const quickTool = document.querySelector('.baha_quicktool');
+    if (!quickTool || quickTool.querySelector('.bb-drawer-quicktool-btn')) return;
+    const btn = document.createElement('div');
+    btn.className = 'quicktool iconbtn bb-drawer-quicktool-btn';
+    btn.setAttribute('role', 'button');
+    btn.setAttribute('tabindex', '0');
+    btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
+    btn.innerHTML = `${DRAWER_ICON}<span class="bb-btn-label">素材</span>`;
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleDrawer();
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleDrawer();
+      }
+    });
+    const anchor =
+      quickTool.querySelector('.bb-quick-reply-btn') ||
+      quickTool.querySelector('.quicktool.jumpfloor');
+    if (anchor && anchor.classList.contains('bb-quick-reply-btn')) {
+      anchor.insertAdjacentElement('afterend', btn);
+    } else if (anchor) {
+      quickTool.insertBefore(btn, anchor);
+    } else {
+      quickTool.appendChild(btn);
+    }
+  }
+
+  function initTriggers() {
+    injectQuickReplyTrigger();
+    injectQuickToolTrigger();
+  }
+
+  // ---------- Global Listeners ----------
+  document.addEventListener(
+    'focusin',
+    (e) => {
+      const target = targetFromElement(e.target);
+      if (target) {
+        lastTarget = target;
+        if (isOpen) updateTargetPill();
+      }
+    },
+    true
+  );
+
+  // Track iframe#editor focus too
+  function bindEditorFocus() {
+    document.querySelectorAll('iframe#editor').forEach((frame) => {
+      const bind = () => {
+        try {
+          const win = frame.contentWindow;
+          if (!win || win._bbDrawerFocusBound) return;
+          win._bbDrawerFocusBound = true;
+          win.addEventListener('focus', () => {
+            lastTarget = { kind: 'rte' };
+            if (isOpen) updateTargetPill();
+          });
+        } catch (_) {}
+      };
+      bind();
+      if (!frame.dataset.bbDrawerLoadBound) {
+        frame.dataset.bbDrawerLoadBound = '1';
+        frame.addEventListener('load', bind);
+      }
+    });
+  }
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeDrawer();
+      }
+    },
+    true
+  );
+
+  window.addEventListener('bb:open-asset-drawer', (e) => {
+    openDrawer({ tab: e?.detail?.tab || null });
+  });
+
+  if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      if (CORE?.HISTORY_KEY && changes[CORE.HISTORY_KEY] && isOpen && activeTab === 'cache') {
+        void refreshCacheImages();
+      }
+      if (changes[TEMPLATES_KEY] && templatesLoaded) {
+        templatesList = sanitizeTemplates(changes[TEMPLATES_KEY].newValue);
+        if (isOpen && activeTab === 'templates') renderTemplates();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      initTriggers();
+      bindEditorFocus();
+    });
+  } else {
+    initTriggers();
+    bindEditorFocus();
+  }
+  // Re-check hidden quick-reply toolbar & iframe focus without touching visible .baha_quicktool after first paint
+  setTimeout(() => {
+    injectQuickReplyTrigger();
+    bindEditorFocus();
+  }, 500);
+})();

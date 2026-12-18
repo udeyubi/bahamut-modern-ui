@@ -1027,7 +1027,7 @@
     } catch (_) {}
   });
 
-  const BAHA_IMG_HOSTS = /(?:^|\.)(?:bahamut\.com\.tw|gamer\.com\.tw)$/i;
+  const BAHA_IMG_HOSTS = /(?:^|\.)(?:bahamut\.com\.tw|gamer\.com\.tw|klipy\.com|klipy\.co|tenor\.com)$/i;
   function isSafeBahaImageUrl(value) {
     if (typeof value !== 'string' || !/^https:\/\/[^\s"'<>[\]\\]+$/.test(value)) return false;
     try {
@@ -1075,6 +1075,8 @@
   window.addEventListener('bb:img-rte-insert', (event) => {
     const requestId = event?.detail?.requestId;
     const url = event?.detail?.url;
+    const inline = Boolean(event?.detail?.inline);
+    const emotionId = event?.detail?.emotionId;
     if (!requestId) return;
 
     let ok = false;
@@ -1089,7 +1091,8 @@
         if (rte.isPlainText && rte.source) {
           const src = rte.source;
           src.focus();
-          src.setRangeText(`[img=${url}]\n`, src.selectionStart, src.selectionEnd, 'end');
+          const token = emotionId ? `[e${emotionId}]` : inline ? `[img=${url}]` : `[img=${url}]\n`;
+          src.setRangeText(token, src.selectionStart, src.selectionEnd, 'end');
           src.dispatchEvent(new Event('input', { bubbles: true }));
           ok = true;
         } else if (rte.win && rte.doc?.body) {
@@ -1101,10 +1104,57 @@
             range.collapse(false);
             selection.addRange(range);
           }
-          ok = Boolean(rte.doc.execCommand('insertHTML', false, `<img src="${escapeImgAttr(url)}"><br>`));
+          const html = inline
+            ? `<img src="${escapeImgAttr(url)}">`
+            : `<img src="${escapeImgAttr(url)}"><br>`;
+          ok = Boolean(rte.doc.execCommand('insertHTML', false, html));
         }
         if (ok) {
           try { window.Forum?.Editor?.detectThumbnail?.(); } catch (_) {}
+        }
+      }
+    } catch (_) {
+      ok = false;
+    }
+
+    window.dispatchEvent(
+      new CustomEvent('bb:img-rte-response', {
+        detail: { requestId, ok }
+      })
+    );
+  });
+
+  window.addEventListener('bb:img-rte-insert-text', (event) => {
+    const requestId = event?.detail?.requestId;
+    const text = typeof event?.detail?.text === 'string' ? event.detail.text : '';
+    if (!requestId) return;
+
+    let ok = false;
+    try {
+      const info = resolveMainWorldRte();
+      if (info && text) {
+        const { rte, editorEl } = info;
+        const postTips = editorEl.closest('.c-quick-reply')?.querySelector('#postTips');
+        if (postTips && getComputedStyle(postTips).display !== 'none') {
+          postTips.style.display = 'none';
+        }
+        if (rte.isPlainText && rte.source) {
+          const src = rte.source;
+          src.focus();
+          src.setRangeText(text, src.selectionStart, src.selectionEnd, 'end');
+          src.dispatchEvent(new Event('input', { bubbles: true }));
+          ok = true;
+        } else if (rte.win && rte.doc?.body) {
+          rte.win.focus();
+          const selection = rte.win.getSelection();
+          if (selection && !selection.rangeCount) {
+            const range = rte.doc.createRange();
+            range.selectNodeContents(rte.doc.body);
+            range.collapse(false);
+            selection.addRange(range);
+          }
+          const html = escapeImgAttr(text).replace(/\r\n|\r|\n/g, '<br>');
+          ok = Boolean(rte.doc.execCommand('insertHTML', false, html));
         }
       }
     } catch (_) {

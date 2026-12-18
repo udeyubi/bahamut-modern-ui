@@ -1,0 +1,983 @@
+/* =========================================================
+ * Better Baha - Right-Side Slide-out Asset Drawer
+ * Design tokens aligned with Better Baha modern UI (light & html[data-theme="dark"]):
+ *   Teal primary (#117e96 / #32b8c6), crisp 1px borders,
+ *   zero-jump fixed right drawer (non-blocking), smooth cubic-bezier slide.
+ * ========================================================= */
+
+.bb-asset-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10008;
+  display: flex;
+  flex-direction: column;
+  width: min(392px, 100vw);
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #18181b;
+  border-left: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.18);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-size: 13.5px;
+  line-height: 1.45;
+  transform: translateX(104%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease;
+}
+
+.bb-asset-drawer.bb-open {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+html[data-theme="dark"] .bb-asset-drawer {
+  background: #1e1e21;
+  color: #f4f4f5;
+  border-left-color: rgba(255, 255, 255, 0.1);
+  box-shadow: -14px 0 44px rgba(0, 0, 0, 0.62);
+}
+
+.bb-asset-drawer *,
+.bb-asset-drawer *::before,
+.bb-asset-drawer *::after {
+  box-sizing: border-box;
+}
+
+.bb-asset-drawer [hidden] {
+  display: none !important;
+}
+
+/* ---------- Header ---------- */
+.bb-ad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-ad-header {
+  background: #252529;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.bb-ad-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bb-ad-title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: #117e96;
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-ad-title-icon {
+  color: #32b8c6;
+}
+
+.bb-ad-title-icon svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+
+.bb-ad-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #18181b;
+  white-space: nowrap;
+}
+
+html[data-theme="dark"] .bb-ad-title {
+  color: #f4f4f5;
+}
+
+.bb-ad-target-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 150px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(17, 126, 150, 0.1);
+  color: #117e96;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-theme="dark"] .bb-ad-target-pill {
+  background: rgba(50, 184, 198, 0.16);
+  color: #32b8c6;
+}
+
+.bb-ad-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #71717a;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.bb-ad-close:hover {
+  background: rgba(0, 0, 0, 0.07);
+  color: #18181b;
+}
+
+html[data-theme="dark"] .bb-ad-close {
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .bb-ad-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+/* ---------- Main 4-Tab Bar ---------- */
+.bb-ad-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 8px 12px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-ad-tabs {
+  background: #252529;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.bb-ad-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #52525b;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.bb-ad-tab:hover {
+  background: rgba(0, 0, 0, 0.045);
+  color: #18181b;
+}
+
+.bb-ad-tab.is-active {
+  background: rgba(17, 126, 150, 0.12);
+  border-color: rgba(17, 126, 150, 0.25);
+  color: #117e96;
+}
+
+html[data-theme="dark"] .bb-ad-tab {
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .bb-ad-tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .bb-ad-tab.is-active {
+  background: rgba(50, 184, 198, 0.16);
+  border-color: rgba(50, 184, 198, 0.34);
+  color: #32b8c6;
+}
+
+/* ---------- Body & Panels ---------- */
+.bb-ad-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f5f6f8;
+  overflow: hidden;
+}
+
+html[data-theme="dark"] .bb-ad-body {
+  background: #161618;
+}
+
+.bb-ad-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.bb-ad-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 18px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+}
+
+html[data-theme="dark"] .bb-ad-scroll {
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+/* ---------- Sub-tabs (Symbols: 表情 / GIF / 貼圖) ---------- */
+.bb-ad-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  background: #f5f6f8;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-ad-subtabs {
+  background: #1a1a1d;
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+.bb-ad-subtab {
+  flex: 1;
+  padding: 5px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #52525b;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.bb-ad-subtab:hover {
+  border-color: #117e96;
+  color: #117e96;
+}
+
+.bb-ad-subtab.is-active {
+  background: #117e96;
+  border-color: #117e96;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .bb-ad-subtab {
+  background: #232327;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .bb-ad-subtab:hover {
+  border-color: #32b8c6;
+  color: #32b8c6;
+}
+
+html[data-theme="dark"] .bb-ad-subtab.is-active {
+  background: #1496ab;
+  border-color: #1496ab;
+  color: #ffffff;
+}
+
+/* ---------- Emoticons Grid ---------- */
+.bb-ad-emotion-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.bb-ad-emotion-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.bb-ad-emotion-btn:hover {
+  transform: scale(1.06);
+  border-color: rgba(17, 126, 150, 0.45);
+  background: rgba(17, 126, 150, 0.06);
+}
+
+html[data-theme="dark"] .bb-ad-emotion-btn {
+  background: #232327;
+}
+
+html[data-theme="dark"] .bb-ad-emotion-btn:hover {
+  border-color: rgba(50, 184, 198, 0.5);
+  background: rgba(50, 184, 198, 0.12);
+}
+
+.bb-ad-emotion-btn img {
+  max-width: 34px;
+  max-height: 34px;
+  object-fit: contain;
+  display: block;
+}
+
+/* ---------- GIF Search & Grid ---------- */
+.bb-ad-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 4px;
+  flex-shrink: 0;
+}
+
+.bb-ad-input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #18181b;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.bb-ad-input:focus {
+  border-color: #117e96;
+  box-shadow: 0 0 0 2px rgba(17, 126, 150, 0.16);
+}
+
+html[data-theme="dark"] .bb-ad-input {
+  background: #232327;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .bb-ad-input:focus {
+  border-color: #32b8c6;
+  box-shadow: 0 0 0 2px rgba(50, 184, 198, 0.2);
+}
+
+.bb-ad-gif-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.bb-ad-gif-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 9px;
+  overflow: hidden;
+  background: #e4e4e7;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.bb-ad-gif-tile:hover {
+  transform: translateY(-1px);
+  border-color: #117e96;
+}
+
+html[data-theme="dark"] .bb-ad-gif-tile {
+  background: #232327;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .bb-ad-gif-tile:hover {
+  border-color: #32b8c6;
+}
+
+.bb-ad-gif-tile img {
+  display: block;
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+}
+
+/* ---------- Sticker Pack Strip & Grid ---------- */
+.bb-ad-pack-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  flex-shrink: 0;
+  scrollbar-width: thin;
+}
+
+html[data-theme="dark"] .bb-ad-pack-strip {
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+.bb-ad-pack-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 4px;
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #52525b;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.bb-ad-pack-btn.is-active {
+  border-color: #117e96;
+  background: rgba(17, 126, 150, 0.1);
+  color: #117e96;
+}
+
+html[data-theme="dark"] .bb-ad-pack-btn {
+  background: #232327;
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .bb-ad-pack-btn.is-active {
+  border-color: #32b8c6;
+  background: rgba(50, 184, 198, 0.16);
+  color: #32b8c6;
+}
+
+.bb-ad-pack-btn img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
+}
+
+.bb-ad-pack-title {
+  margin: 0 0 8px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #71717a;
+}
+
+html[data-theme="dark"] .bb-ad-pack-title {
+  color: #a1a1aa;
+}
+
+.bb-ad-sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.bb-ad-sticker-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  padding: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.bb-ad-sticker-btn:hover {
+  transform: scale(1.04);
+  border-color: #117e96;
+}
+
+html[data-theme="dark"] .bb-ad-sticker-btn {
+  background: #232327;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="dark"] .bb-ad-sticker-btn:hover {
+  border-color: #32b8c6;
+}
+
+.bb-ad-sticker-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* ---------- Insert-Only Image Grid (小屋圖片 & 快取圖片) ---------- */
+.bb-ad-img-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.bb-ad-img-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #e4e4e7;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.bb-ad-img-tile:hover {
+  transform: translateY(-1px);
+  border-color: #117e96;
+  box-shadow: 0 4px 12px rgba(17, 126, 150, 0.2);
+}
+
+html[data-theme="dark"] .bb-ad-img-tile {
+  background: #232327;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-theme="dark"] .bb-ad-img-tile:hover {
+  border-color: #32b8c6;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.bb-ad-img-tile img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+}
+
+.bb-ad-img-tile__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(17, 126, 150, 0.62);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.bb-ad-img-tile:hover .bb-ad-img-tile__overlay {
+  opacity: 1;
+}
+
+/* ---------- Templates Tab (範本) ---------- */
+.bb-ad-tpl-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-ad-tpl-toolbar {
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+.bb-ad-tpl-count {
+  font-size: 12px;
+  color: #71717a;
+}
+
+html[data-theme="dark"] .bb-ad-tpl-count {
+  color: #a1a1aa;
+}
+
+.bb-ad-tpl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-ad-tpl-form {
+  background: #232327;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.bb-ad-textarea {
+  width: 100%;
+  min-height: 84px;
+  max-height: 180px;
+  padding: 8px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 8px;
+  background: #f8f9fa;
+  color: #18181b;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.bb-ad-textarea:focus {
+  border-color: #117e96;
+  background: #ffffff;
+}
+
+html[data-theme="dark"] .bb-ad-textarea {
+  background: #18181b;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .bb-ad-textarea:focus {
+  border-color: #32b8c6;
+}
+
+.bb-ad-tpl-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.bb-ad-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bb-ad-tpl-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.bb-ad-tpl-card:hover {
+  border-color: #117e96;
+  box-shadow: 0 3px 10px rgba(17, 126, 150, 0.1);
+}
+
+html[data-theme="dark"] .bb-ad-tpl-card {
+  background: #232327;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .bb-ad-tpl-card:hover {
+  border-color: #32b8c6;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.bb-ad-tpl-card__main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bb-ad-tpl-card__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #18181b;
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-theme="dark"] .bb-ad-tpl-card__title {
+  color: #f4f4f5;
+}
+
+.bb-ad-tpl-card__preview {
+  font-size: 12px;
+  color: #52525b;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+html[data-theme="dark"] .bb-ad-tpl-card__preview {
+  color: #a1a1aa;
+}
+
+.bb-ad-tpl-card__del {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.bb-ad-tpl-card__del:hover {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+
+html[data-theme="dark"] .bb-ad-tpl-card__del:hover {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+/* ---------- Buttons, Empty, Loading, Footer ---------- */
+.bb-ad-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 8px;
+  background: transparent;
+  color: #27272a;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.bb-ad-btn:hover:not(:disabled) {
+  border-color: #117e96;
+  color: #117e96;
+  background: rgba(17, 126, 150, 0.08);
+}
+
+.bb-ad-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html[data-theme="dark"] .bb-ad-btn {
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e4e4e7;
+}
+
+html[data-theme="dark"] .bb-ad-btn:hover:not(:disabled) {
+  border-color: #32b8c6;
+  color: #32b8c6;
+  background: rgba(50, 184, 198, 0.14);
+}
+
+.bb-ad-btn--primary {
+  border-color: transparent;
+  background: #117e96;
+  color: #ffffff;
+}
+
+.bb-ad-btn--primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: #0e6c82;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .bb-ad-btn--primary {
+  border-color: transparent;
+  background: #1496ab;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .bb-ad-btn--primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: #18acc4;
+  color: #ffffff;
+}
+
+.bb-ad-more-btn {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.bb-ad-state {
+  padding: 36px 16px;
+  text-align: center;
+  color: #71717a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+html[data-theme="dark"] .bb-ad-state {
+  color: #a1a1aa;
+}
+
+.bb-ad-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  background: #ffffff;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  font-size: 11.5px;
+  color: #71717a;
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-ad-footer {
+  background: #252529;
+  border-top-color: rgba(255, 255, 255, 0.08);
+  color: #a1a1aa;
+}
+
+.bb-ad-feedback {
+  color: #117e96;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-theme="dark"] .bb-ad-feedback {
+  color: #32b8c6;
+}
+
+/* ---------- Trigger Button inside Quick Reply .option .toolbar ---------- */
+.c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  width: 34px;
+  height: 37px;
+  padding: 4px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #117e96;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn:hover,
+.c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn.is-active {
+  background: rgba(17, 126, 150, 0.12);
+  color: #0e6c82;
+}
+
+html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn {
+  color: #32b8c6;
+}
+
+html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn:hover,
+html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn.is-active {
+  background: rgba(50, 184, 198, 0.18);
+  color: #5cd4e2;
+}
+
+.c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+/* ---------- Trigger Button inside .baha_quicktool ---------- */
+.baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: auto !important;
+  min-height: 52px;
+  padding: 10px 4px !important;
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #117e96;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, filter 0.15s ease;
+}
+
+html[data-theme="dark"] .baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn {
+  background: #272728;
+  color: #32b8c6;
+}
+
+.baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn:hover,
+.baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn.is-active {
+  background: #117e96;
+  color: #ffffff;
+  border-color: #117e96;
+}
+
+html[data-theme="dark"] .baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn:hover,
+html[data-theme="dark"] .baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn.is-active {
+  background: #1496ab;
+  color: #ffffff;
+  border-color: #1496ab;
+}
+
+.baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  pointer-events: none;
+}
+
+.baha_quicktool .quicktool.iconbtn.bb-drawer-quicktool-btn .bb-btn-label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  pointer-events: none;
+}
