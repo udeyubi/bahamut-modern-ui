@@ -477,6 +477,34 @@
     }
   }
 
+  const STICKER_CLICK_SELECTOR = 'img[src^="https://im.bahamut.com.tw/sticker/"]';
+
+  function hasNativeStickerClickHandler(el) {
+    try {
+      const clickEvents = window.jQuery?._data?.(el, 'events')?.click;
+      return Array.isArray(clickEvents) && clickEvents.some((h) => h?.selector === STICKER_CLICK_SELECTOR);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function bindPostStickerClicks(postEl) {
+    const bindClick = window.Bahamut?.Sticker?.bindContentStickerClick;
+    if (!postEl || typeof bindClick !== 'function') return;
+    postEl.querySelectorAll('.c-post__body, .c-reply').forEach((el) => {
+      if (el.dataset.bbStickerClickBound || hasNativeStickerClickHandler(el)) {
+        el.dataset.bbStickerClickBound = '1';
+        return;
+      }
+      el.dataset.bbStickerClickBound = '1';
+      try {
+        bindClick({ contentElement: el });
+      } catch (_) {
+        delete el.dataset.bbStickerClickBound;
+      }
+    });
+  }
+
   function ensureDialogStickerDelegate(container) {
     if (!container || container._bbStickerInit) return;
     if (!window.Bahamut?.Sticker || !window.jQuery) return;
@@ -643,6 +671,10 @@
           try { Common.initPhotoSwipe(`#${escapedId} .c-article__content`); } catch (_) {}
           try { Common.initPhotoSwipe(`#${escapedId} .c-reply`); } catch (_) {}
         }
+
+        try {
+          bindPostStickerClicks(postEl);
+        } catch (_) {}
       }
 
       // Idempotent global tippy & honor binders (they filter by :not([aria-expanded]) / honors-done)
