@@ -690,10 +690,11 @@
       const viewportW = document.documentElement.clientWidth || window.innerWidth;
       const viewportH = document.documentElement.clientHeight || window.innerHeight;
       let topObstacleBottom = 0;
-      for (const sel of ['.main-nav', '#BH-menu-path']) {
+      for (const sel of ['.main-nav', '#BH-menu-path', '.c-fixed-header--scroll']) {
         const el = document.querySelector(sel);
         if (!el) continue;
         const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
         if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
         const r = el.getBoundingClientRect();
         if (r.height > 0 && r.bottom > 0 && r.bottom <= 160) {

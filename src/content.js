@@ -109,7 +109,18 @@
       quickTool.appendChild(triggerBtn);
     }
 
-    // Add "看我的文" button right below "回文" (opens in new tab)
+    // Add "看我的文" (or "看全部" when filtering by s_author) button right below "回文"
+    function buildAllPostsUrl() {
+      const sp = new URLSearchParams(location.search);
+      const bsn = sp.get('bsn') || document.querySelector('form[name="frm"] input[name="bsn"]')?.value || '';
+      const snA = sp.get('snA') || document.querySelector('form[name="frm"] input[name="snA"]')?.value || '';
+      if (!bsn || !snA) return '';
+      const params = new URLSearchParams({ bsn, snA });
+      const subbsn = sp.get('subbsn');
+      if (subbsn) params.set('subbsn', subbsn);
+      return `https://forum.gamer.com.tw/C.php?${params.toString()}`;
+    }
+
     function buildMyPostsUrl(userId, jumpToLastFloor = true) {
       const sp = new URLSearchParams(location.search);
       const bsn = sp.get('bsn') || document.querySelector('form[name="frm"] input[name="bsn"]')?.value || '';
@@ -137,32 +148,50 @@
       );
     }
 
-    const myUserId = resolveMyUserId();
-    const initialMyPostsUrl = buildMyPostsUrl(myUserId, true);
-    if (initialMyPostsUrl && !quickTool.querySelector('.bb-my-posts-btn')) {
-      const myPostsBtn = document.createElement('a');
-      myPostsBtn.className = 'quicktool iconbtn bb-my-posts-btn';
-      myPostsBtn.target = '_blank';
-      myPostsBtn.rel = 'noopener';
-      applyMyPostsBtnState(myPostsBtn, myUserId, true);
-      myPostsBtn.innerHTML = `
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2.5c-3.33 0-10 1.67-10 5V22h20v-2.5c0-3.33-6.67-5-10-5z"/>
-        </svg>
-        <span class="bb-btn-label">看我的文</span>
-      `;
-      triggerBtn.insertAdjacentElement('afterend', myPostsBtn);
+    const activeFilterAuthor = (new URLSearchParams(location.search).get('s_author') || '').trim();
+    if (activeFilterAuthor) {
+      const allPostsUrl = buildAllPostsUrl();
+      if (allPostsUrl && !quickTool.querySelector('.bb-my-posts-btn')) {
+        const viewAllBtn = document.createElement('a');
+        viewAllBtn.className = 'quicktool iconbtn bb-my-posts-btn bb-view-all-btn';
+        viewAllBtn.href = allPostsUrl;
+        viewAllBtn.setAttribute('title', `看全部・回到完整討論串（目前只看 ${activeFilterAuthor}）`);
+        viewAllBtn.innerHTML = `
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 5h2v2H3V5zm4 0h14v2H7V5zM3 11h2v2H3v-2zm4 0h14v2H7v-2zM3 17h2v2H3v-2zm4 0h14v2H7v-2z"/>
+          </svg>
+          <span class="bb-btn-label">看全部</span>
+        `;
+        triggerBtn.insertAdjacentElement('afterend', viewAllBtn);
+      }
+    } else {
+      const myUserId = resolveMyUserId();
+      const initialMyPostsUrl = buildMyPostsUrl(myUserId, true);
+      if (initialMyPostsUrl && !quickTool.querySelector('.bb-my-posts-btn')) {
+        const myPostsBtn = document.createElement('a');
+        myPostsBtn.className = 'quicktool iconbtn bb-my-posts-btn';
+        myPostsBtn.target = '_blank';
+        myPostsBtn.rel = 'noopener';
+        applyMyPostsBtnState(myPostsBtn, myUserId, true);
+        myPostsBtn.innerHTML = `
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2.5c-3.33 0-10 1.67-10 5V22h20v-2.5c0-3.33-6.67-5-10-5z"/>
+          </svg>
+          <span class="bb-btn-label">看我的文</span>
+        `;
+        triggerBtn.insertAdjacentElement('afterend', myPostsBtn);
 
-      readBooleanSetting(MY_POSTS_LAST_FLOOR_KEY, (enabled) => {
-        applyMyPostsBtnState(myPostsBtn, myUserId, enabled);
-      });
-
-      if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
-        chrome.storage.onChanged.addListener((changes, areaName) => {
-          if (areaName === 'sync' && changes[MY_POSTS_LAST_FLOOR_KEY]) {
-            applyMyPostsBtnState(myPostsBtn, myUserId, changes[MY_POSTS_LAST_FLOOR_KEY].newValue !== false);
-          }
+        readBooleanSetting(MY_POSTS_LAST_FLOOR_KEY, (enabled) => {
+          applyMyPostsBtnState(myPostsBtn, myUserId, enabled);
         });
+
+        if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+          chrome.storage.onChanged.addListener((changes, areaName) => {
+            if (areaName === 'sync' && changes[MY_POSTS_LAST_FLOOR_KEY]) {
+              applyMyPostsBtnState(myPostsBtn, myUserId, changes[MY_POSTS_LAST_FLOOR_KEY].newValue !== false);
+            }
+          });
+        }
       }
     }
 
