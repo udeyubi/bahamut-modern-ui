@@ -35,7 +35,7 @@ Every AI agent working in this repository **must** follow these universal engine
 
 ## 4. Browser Isolation vs. User's Real Chrome (MCP Protocol)
 - **Default to headless isolated harness**: Always run `harness/live_verify.mjs` and `harness/gate.mjs` in default headless mode (`--headless=new`). **Never** launch ad-hoc headed Chromium windows that pop up over the user's desktop.
-- **When to use Chrome DevTools MCP (user's real Chrome)**: Use Chrome DevTools MCP when verification requires the user's real session state (logged-in pages, 18+ boards such as `bsn=60076`, user theme cookies, or a specific URL the user reported).
+- **When to use Chrome DevTools MCP (user's real Chrome)**: Use Chrome DevTools MCP when verification requires the user's real session state (logged-in pages, login-gated youth-protection boards such as `bsn=60076` 場外休憩區 — which requires sign-in and a sensitive-content preference due to general/socially sensitive discussions, *not* pornographic or violent 18+ content — user theme cookies, or a specific URL the user reported).
 - **Mandatory reload handshake before MCP testing**: Before testing or diagnosing in the user's real Chrome via MCP, verify that the loaded extension matches the current workspace build (e.g., expected version/DOM/CSS markers). If the user's Chrome is still running an older unpacked version, **stop and ask the user to click Reload (↻) on `chrome://extensions/` and refresh the target tab** before continuing MCP verification — never silently fall back without telling the user or claim MCP verified stale code.
 
 ## 5. Visual Self-Audit Before Delivery
