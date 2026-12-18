@@ -116,16 +116,29 @@
             </span>
           </label>
 
-          <label class="bb-row" for="pillCompactToggle">
+          <label class="bb-row" for="pillEnabledToggle">
             <div class="bb-row-text">
-              <div class="bb-row-title">簡易版通知浮動按鈕</div>
-              <div class="bb-row-desc">精簡未讀／最近通知按鈕文案，縮小寬度方便停靠於導覽列旁</div>
+              <div class="bb-row-title">顯示通知浮動按鈕</div>
+              <div class="bb-row-desc">於畫面浮動顯示未讀／最近通知入口，可自由拖曳定位</div>
             </div>
             <span class="bb-switch">
-              <input type="checkbox" id="pillCompactToggle" />
+              <input type="checkbox" id="pillEnabledToggle" checked />
               <span class="bb-switch-track"></span>
             </span>
           </label>
+
+          <div class="bb-blk-sub" id="pillSubSettings">
+            <label class="bb-row bb-row-compact" for="pillCompactToggle">
+              <div class="bb-row-text">
+                <div class="bb-row-title">簡易版樣式</div>
+                <div class="bb-row-desc">改採上方圓形喇叭與下方計數膠囊，縮小寬度不撐開版面</div>
+              </div>
+              <span class="bb-switch">
+                <input type="checkbox" id="pillCompactToggle" />
+                <span class="bb-switch-track"></span>
+              </span>
+            </label>
+          </div>
         </section>
 
         <!-- Beta Disclaimer Card -->

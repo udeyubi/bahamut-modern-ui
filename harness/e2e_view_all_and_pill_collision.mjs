@@ -79,19 +79,21 @@ export async function run(ctx) {
     const fixedHeader = document.querySelector('.c-fixed-header--scroll');
     const menuPath = document.querySelector('#BH-menu-path');
     const pill = document.querySelector('.bb-unread-wall-pill');
-    // Switch to compact mode and show pill with realistic recent text
-    window.dispatchEvent(new CustomEvent('bb:pill-compact-setting', { detail: { compact: true } }));
+    // Switch to compact stacked mode and show pill with realistic recent text
+    window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: true, compact: true } }));
     if (pill) {
       pill.querySelector('.bb-unread-wall-pill-text').textContent = '1/10';
       pill.classList.add('bb-visible', 'bb-unread-wall-pill--recent');
       pill.style.top = '160px';
-      pill.style.left = '1300px';
+      pill.style.left = '1360px';
       pill.style.right = 'auto';
     }
     await new Promise(r => setTimeout(r, 250));
     const mnRect = mainNav?.getBoundingClientRect();
     const fhRect = fixedHeader?.getBoundingClientRect();
     const pRect = pill?.getBoundingClientRect();
+    const iconRect = pill?.querySelector('.bb-unread-wall-pill-icon')?.getBoundingClientRect();
+    const textRect = pill?.querySelector('.bb-unread-wall-pill-text')?.getBoundingClientRect();
     return {
       mainNavBottom: mnRect ? Math.round(mnRect.bottom) : 0,
       mainNavZ: mainNav ? Number(getComputedStyle(mainNav).zIndex) : 0,
@@ -100,16 +102,21 @@ export async function run(ctx) {
       fixedHeaderZ: fixedHeader ? Number(getComputedStyle(fixedHeader).zIndex) : 0,
       menuPathZ: menuPath ? Number(getComputedStyle(menuPath).zIndex) : 0,
       pillZ: pill ? Number(getComputedStyle(pill).zIndex) : 0,
+      hasDismissX: Boolean(pill?.querySelector('.bb-unread-wall-pill-dismiss')),
       isCompact: Boolean(pill?.classList.contains('bb-unread-wall-pill--compact')),
       pillWidth: pRect ? Math.round(pRect.width) : 0,
       pillHeight: pRect ? Math.round(pRect.height) : 0,
+      iconAboveText: Boolean(iconRect && textRect && iconRect.bottom <= textRect.top + 1),
+      iconSize: iconRect ? { w: Math.round(iconRect.width), h: Math.round(iconRect.height) } : null,
       pillStart: pRect ? { cx: Math.round(pRect.left + pRect.width / 2), cy: Math.round(pRect.top + pRect.height / 2), top: Math.round(pRect.top), left: Math.round(pRect.left) } : null
     };
   })()`);
 
+  assert(!scrollInfo.hasDismissX, 'Dismiss X button removed from notification pill');
   assert(scrollInfo.pillZ > scrollInfo.menuPathZ && scrollInfo.pillZ > scrollInfo.fixedHeaderZ, `Pill z-index (${scrollInfo.pillZ}) above #BH-menu-path (${scrollInfo.menuPathZ}) & .c-fixed-header--scroll (${scrollInfo.fixedHeaderZ})`);
   assert(scrollInfo.pillZ < scrollInfo.mainNavZ, `Pill z-index (${scrollInfo.pillZ}) stays below .main-nav (${scrollInfo.mainNavZ})`);
-  assert(scrollInfo.isCompact && scrollInfo.pillWidth > 0 && scrollInfo.pillWidth <= 105, `Compact pill width is tight (${scrollInfo.pillWidth}x${scrollInfo.pillHeight})`);
+  assert(scrollInfo.isCompact && scrollInfo.iconAboveText, `Compact pill uses vertical stacked layout (icon above text, ${JSON.stringify(scrollInfo)})`);
+  assert(scrollInfo.pillWidth <= 64 && scrollInfo.pillHeight >= 58, `Compact stacked pill keeps slim width & full stacked height (${scrollInfo.pillWidth}x${scrollInfo.pillHeight})`);
 
   // Drag pill upward into the secondary nav band (44..84px) & over .c-fixed-header--scroll
   const { cx, cy } = scrollInfo.pillStart;
@@ -162,5 +169,14 @@ export async function run(ctx) {
     `Saved inline top preserved at ${duringDrag.mainNavBottom + 4}px after release (${JSON.stringify(afterDrag)})`
   );
 
-  return { ok: true, assertionsCount: assertions.length, btnInfo, afterNav, scrollInfo, duringDrag, afterDrag };
+  // Verify disabling parent switch hides pill immediately
+  const hiddenAfterDisable = await evalJs(`(() => {
+    const pill = document.querySelector('.bb-unread-wall-pill');
+    pill.classList.add('bb-visible');
+    window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: false } }));
+    return !pill.classList.contains('bb-visible');
+  })()`);
+  assert(hiddenAfterDisable, 'Disabling bb_pill_enabled immediately hides pill');
+
+  return { ok: true, assertionsCount: assertions.length, btnInfo, afterNav, scrollInfo, duringDrag, afterDrag, hiddenAfterDisable };
 }

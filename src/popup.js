@@ -8,6 +8,7 @@ const KEYS = {
   autoPager: 'bb_auto_pager',
   noticePreview: 'bb_notice_preview',
   myPostsLastFloor: 'bb_my_posts_last_floor',
+  pillEnabled: 'bb_pill_enabled',
   pillCompact: 'bb_pill_compact'
 };
 
@@ -37,6 +38,8 @@ const masterToggle = document.getElementById('masterToggle');
 const autoPagerToggle = document.getElementById('autoPagerToggle');
 const noticePreviewToggle = document.getElementById('noticePreviewToggle');
 const myPostsLastFloorToggle = document.getElementById('myPostsLastFloorToggle');
+const pillEnabledToggle = document.getElementById('pillEnabledToggle');
+const pillSubSettings = document.getElementById('pillSubSettings');
 const pillCompactToggle = document.getElementById('pillCompactToggle');
 const subSettingsSection = document.getElementById('subSettingsSection');
 const blacklistSection = document.getElementById('blacklistSection');
@@ -554,6 +557,7 @@ chrome.storage.sync.get(
     [KEYS.autoPager]: true,
     [KEYS.noticePreview]: true,
     [KEYS.myPostsLastFloor]: true,
+    [KEYS.pillEnabled]: true,
     [KEYS.pillCompact]: false,
     [BLK_CORE.SETTINGS_KEY]: BLK_CORE.DEFAULT_SETTINGS,
     [AD_SETTINGS_KEY]: AD_DEFAULT_SETTINGS,
@@ -565,6 +569,9 @@ chrome.storage.sync.get(
     autoPagerToggle.checked = res[KEYS.autoPager] !== false;
     noticePreviewToggle.checked = res[KEYS.noticePreview] !== false;
     myPostsLastFloorToggle.checked = res[KEYS.myPostsLastFloor] !== false;
+    const pillEnabled = res[KEYS.pillEnabled] !== false;
+    if (pillEnabledToggle) pillEnabledToggle.checked = pillEnabled;
+    if (pillSubSettings) pillSubSettings.hidden = !pillEnabled;
     if (pillCompactToggle) pillCompactToggle.checked = Boolean(res[KEYS.pillCompact]);
     syncSubSettingsDisabled(initialEnabled);
     renderBlacklistSettings(res[BLK_CORE.SETTINGS_KEY]);
@@ -671,6 +678,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'sync' && changes[AD_SETTINGS_KEY]) {
     renderAdSettings(changes[AD_SETTINGS_KEY].newValue);
   }
+  if (areaName === 'sync' && changes[KEYS.pillEnabled]) {
+    const nextPillEnabled = changes[KEYS.pillEnabled].newValue !== false;
+    if (pillEnabledToggle) pillEnabledToggle.checked = nextPillEnabled;
+    if (pillSubSettings) pillSubSettings.hidden = !nextPillEnabled;
+  }
   if (areaName === 'sync' && changes[KEYS.pillCompact] && pillCompactToggle) {
     pillCompactToggle.checked = Boolean(changes[KEYS.pillCompact].newValue);
   }
@@ -699,6 +711,12 @@ noticePreviewToggle.addEventListener('change', () => {
 
 myPostsLastFloorToggle.addEventListener('change', () => {
   chrome.storage.sync.set({ [KEYS.myPostsLastFloor]: myPostsLastFloorToggle.checked });
+});
+
+pillEnabledToggle?.addEventListener('change', () => {
+  const nextEnabled = pillEnabledToggle.checked;
+  if (pillSubSettings) pillSubSettings.hidden = !nextEnabled;
+  chrome.storage.sync.set({ [KEYS.pillEnabled]: nextEnabled });
 });
 
 pillCompactToggle?.addEventListener('change', () => {

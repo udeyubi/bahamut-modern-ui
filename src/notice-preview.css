@@ -593,7 +593,7 @@ html[data-theme="dark"] .bb-unread-wall-pill:not(.bb-unread-wall-pill--recent) {
 }
 
 .bb-unread-wall-pill.bb-unread-wall-pill--recent {
-  padding: 7px 10px 7px 12px;
+  padding: 7px 14px 7px 12px;
   gap: 7px;
   background: rgba(39, 39, 44, 0.82);
   color: rgba(244, 244, 245, 0.92);
@@ -609,55 +609,82 @@ html[data-theme="dark"] .bb-unread-wall-pill:not(.bb-unread-wall-pill--recent) {
   filter: none;
 }
 
-.bb-unread-wall-pill.bb-unread-wall-pill--compact {
-  padding: 6px 11px 6px 9px;
-  gap: 6px;
-  font-size: 13px;
+/* Compact stacked style: circular megaphone orb on top + counter pill below */
+.bb-unread-wall-pill.bb-unread-wall-pill--compact,
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent,
+html[data-theme="dark"] .bb-unread-wall-pill.bb-unread-wall-pill--compact:not(.bb-unread-wall-pill--recent) {
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
 }
 
-.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent {
-  padding: 5px 8px 5px 10px;
-  gap: 6px;
-  font-size: 12.5px;
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent:hover {
+  background: transparent;
 }
 
 .bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-icon {
-  width: 15px;
-  height: 15px;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #117e96;
+  color: #ffffff;
+  box-shadow: 0 5px 16px rgba(17, 126, 150, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: background-color 0.15s ease, filter 0.15s ease;
+}
+
+html[data-theme="dark"] .bb-unread-wall-pill.bb-unread-wall-pill--compact:not(.bb-unread-wall-pill--recent) .bb-unread-wall-pill-icon {
+  background: #1496ab;
+  box-shadow: 0 5px 18px rgba(20, 150, 171, 0.48), 0 2px 8px rgba(0, 0, 0, 0.36);
 }
 
 .bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-icon svg {
-  width: 15px;
-  height: 15px;
-}
-
-.bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-dismiss {
-  width: 18px;
-  height: 18px;
-  font-size: 11px;
-}
-
-.bb-unread-wall-pill-dismiss {
-  display: none;
-  align-items: center;
-  justify-content: center;
   width: 20px;
   height: 20px;
-  margin-left: 2px;
-  border-radius: 999px;
-  font-size: 12px;
-  line-height: 1;
-  color: rgba(244, 244, 245, 0.72);
-  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.bb-unread-wall-pill--recent .bb-unread-wall-pill-dismiss {
+.bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-text {
+  box-sizing: border-box;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #117e96;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 3px 10px rgba(17, 126, 150, 0.42), 0 1px 4px rgba(0, 0, 0, 0.24);
+  transition: background-color 0.15s ease, filter 0.15s ease;
 }
 
-.bb-unread-wall-pill-dismiss:hover {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
+html[data-theme="dark"] .bb-unread-wall-pill.bb-unread-wall-pill--compact:not(.bb-unread-wall-pill--recent) .bb-unread-wall-pill-text {
+  background: #1496ab;
+  box-shadow: 0 3px 12px rgba(20, 150, 171, 0.45), 0 1px 4px rgba(0, 0, 0, 0.34);
+}
+
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent .bb-unread-wall-pill-icon,
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent .bb-unread-wall-pill-text {
+  background: rgba(39, 39, 44, 0.86);
+  color: rgba(244, 244, 245, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent:hover .bb-unread-wall-pill-icon,
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent:hover .bb-unread-wall-pill-text {
+  background: rgba(56, 56, 64, 0.94);
 }
 
 /* Wall Backdrop & Vertical Peek Track (preserves exact .bb-notice-dialog-card dimensions) */
