@@ -517,7 +517,7 @@ html[data-theme="dark"] .bb-notice-dialog-loading {
   position: fixed;
   top: 96px;
   right: 20px;
-  z-index: 85;
+  z-index: 95;
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -607,6 +607,34 @@ html[data-theme="dark"] .bb-unread-wall-pill:not(.bb-unread-wall-pill--recent) {
 .bb-unread-wall-pill.bb-unread-wall-pill--recent:hover {
   background: rgba(52, 52, 60, 0.92);
   filter: none;
+}
+
+.bb-unread-wall-pill.bb-unread-wall-pill--compact {
+  padding: 6px 11px 6px 9px;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent {
+  padding: 5px 8px 5px 10px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-dismiss {
+  width: 18px;
+  height: 18px;
+  font-size: 11px;
 }
 
 .bb-unread-wall-pill-dismiss {

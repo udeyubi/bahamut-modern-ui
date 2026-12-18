@@ -7,7 +7,8 @@ const KEYS = {
   enabled: 'bb_enabled',
   autoPager: 'bb_auto_pager',
   noticePreview: 'bb_notice_preview',
-  myPostsLastFloor: 'bb_my_posts_last_floor'
+  myPostsLastFloor: 'bb_my_posts_last_floor',
+  pillCompact: 'bb_pill_compact'
 };
 
 const ACTIVE_TAB_STORAGE_KEY = 'bb_popup_active_tab';
@@ -36,6 +37,7 @@ const masterToggle = document.getElementById('masterToggle');
 const autoPagerToggle = document.getElementById('autoPagerToggle');
 const noticePreviewToggle = document.getElementById('noticePreviewToggle');
 const myPostsLastFloorToggle = document.getElementById('myPostsLastFloorToggle');
+const pillCompactToggle = document.getElementById('pillCompactToggle');
 const subSettingsSection = document.getElementById('subSettingsSection');
 const blacklistSection = document.getElementById('blacklistSection');
 const uploaderSection = document.getElementById('uploaderSection');
@@ -552,6 +554,7 @@ chrome.storage.sync.get(
     [KEYS.autoPager]: true,
     [KEYS.noticePreview]: true,
     [KEYS.myPostsLastFloor]: true,
+    [KEYS.pillCompact]: false,
     [BLK_CORE.SETTINGS_KEY]: BLK_CORE.DEFAULT_SETTINGS,
     [AD_SETTINGS_KEY]: AD_DEFAULT_SETTINGS,
     ...(IMG_CORE ? { [IMG_CORE.SETTINGS_KEY]: IMG_CORE.DEFAULT_SETTINGS } : {})
@@ -562,6 +565,7 @@ chrome.storage.sync.get(
     autoPagerToggle.checked = res[KEYS.autoPager] !== false;
     noticePreviewToggle.checked = res[KEYS.noticePreview] !== false;
     myPostsLastFloorToggle.checked = res[KEYS.myPostsLastFloor] !== false;
+    if (pillCompactToggle) pillCompactToggle.checked = Boolean(res[KEYS.pillCompact]);
     syncSubSettingsDisabled(initialEnabled);
     renderBlacklistSettings(res[BLK_CORE.SETTINGS_KEY]);
     renderAdSettings(res[AD_SETTINGS_KEY]);
@@ -667,6 +671,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'sync' && changes[AD_SETTINGS_KEY]) {
     renderAdSettings(changes[AD_SETTINGS_KEY].newValue);
   }
+  if (areaName === 'sync' && changes[KEYS.pillCompact] && pillCompactToggle) {
+    pillCompactToggle.checked = Boolean(changes[KEYS.pillCompact].newValue);
+  }
 });
 
 void checkActiveTabLoginState();
@@ -692,6 +699,10 @@ noticePreviewToggle.addEventListener('change', () => {
 
 myPostsLastFloorToggle.addEventListener('change', () => {
   chrome.storage.sync.set({ [KEYS.myPostsLastFloor]: myPostsLastFloorToggle.checked });
+});
+
+pillCompactToggle?.addEventListener('change', () => {
+  chrome.storage.sync.set({ [KEYS.pillCompact]: pillCompactToggle.checked });
 });
 
 blkEnabledToggle?.addEventListener('change', () => {

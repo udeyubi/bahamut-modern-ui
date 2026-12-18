@@ -2,8 +2,11 @@
  * E2E Verification Script for:
  * 1. "看全部" button replacing "看我的文" when viewing filtered author posts (s_author=...),
  *    and navigating cleanly back to the full thread without s_author.
- * 2. Notification pill (.bb-unread-wall-pill) top-nav collision detection when scrolled down
- *    on C.php where #BH-menu-path hides and .c-fixed-header--scroll appears at y=44..84.
+ * 2. Notification pill (.bb-unread-wall-pill) layering & bounds:
+ *    - z-index (95) strictly above #BH-menu-path (90) and .c-fixed-header--scroll (89), below .main-nav (100)
+ *    - No collision with #BH-menu-path / .c-fixed-header--scroll: can be dragged right up to mainNav.bottom + 4 (48px)
+ *    - Interactive hit-testing confirms pill stays on top of .c-fixed-header--scroll when overlapping
+ * 3. Compact mode (bb_pill_compact): shrinks button width & text cleanly for docking beside secondary nav.
  */
 export async function run(ctx) {
   const { evalJs, realClick, screenshot, sleep, cdp } = ctx;
@@ -27,7 +30,6 @@ export async function run(ctx) {
       label: btn?.querySelector('.bb-btn-label')?.textContent?.trim() || '',
       href: btn?.getAttribute('href') || '',
       target: btn?.getAttribute('target') || '',
-      title: btn?.getAttribute('title') || '',
       rect: r ? { w: Math.round(r.width), h: Math.round(r.height) } : null
     };
   })()`);
@@ -68,95 +70,96 @@ export async function run(ctx) {
   assert(afterNav.cardCount >= 2, `Full thread rendered all floors (cardCount=${afterNav.cardCount})`);
 
   // -------------------------------------------------------
-  // 2. Verify notification pill does NOT collide with .c-fixed-header--scroll when scrolled
+  // 2. Verify pill z-index above secondary nav bars & free docking up to .main-nav + 4px
   // -------------------------------------------------------
   const scrollInfo = await evalJs(`(async () => {
     window.scrollTo(0, 900);
     await new Promise(r => setTimeout(r, 350));
+    const mainNav = document.querySelector('.main-nav');
     const fixedHeader = document.querySelector('.c-fixed-header--scroll');
     const menuPath = document.querySelector('#BH-menu-path');
     const pill = document.querySelector('.bb-unread-wall-pill');
-    // Make pill visible for real drag verification
+    // Switch to compact mode and show pill with realistic recent text
+    window.dispatchEvent(new CustomEvent('bb:pill-compact-setting', { detail: { compact: true } }));
     if (pill) {
-      pill.querySelector('.bb-unread-wall-pill-text').textContent = '最近通知 (1/3)';
+      pill.querySelector('.bb-unread-wall-pill-text').textContent = '1/10';
       pill.classList.add('bb-visible', 'bb-unread-wall-pill--recent');
       pill.style.top = '160px';
-      pill.style.left = '1260px';
+      pill.style.left = '1300px';
       pill.style.right = 'auto';
     }
     await new Promise(r => setTimeout(r, 250));
+    const mnRect = mainNav?.getBoundingClientRect();
     const fhRect = fixedHeader?.getBoundingClientRect();
-    const mpRect = menuPath?.getBoundingClientRect();
     const pRect = pill?.getBoundingClientRect();
     return {
-      scrollY: window.scrollY,
+      mainNavBottom: mnRect ? Math.round(mnRect.bottom) : 0,
+      mainNavZ: mainNav ? Number(getComputedStyle(mainNav).zIndex) : 0,
       fixedHeaderDisplay: fixedHeader ? getComputedStyle(fixedHeader).display : '',
       fixedHeaderBottom: fhRect ? Math.round(fhRect.bottom) : 0,
-      menuPathBottom: mpRect ? Math.round(mpRect.bottom) : 0,
+      fixedHeaderZ: fixedHeader ? Number(getComputedStyle(fixedHeader).zIndex) : 0,
+      menuPathZ: menuPath ? Number(getComputedStyle(menuPath).zIndex) : 0,
+      pillZ: pill ? Number(getComputedStyle(pill).zIndex) : 0,
+      isCompact: Boolean(pill?.classList.contains('bb-unread-wall-pill--compact')),
+      pillWidth: pRect ? Math.round(pRect.width) : 0,
+      pillHeight: pRect ? Math.round(pRect.height) : 0,
       pillStart: pRect ? { cx: Math.round(pRect.left + pRect.width / 2), cy: Math.round(pRect.top + pRect.height / 2), top: Math.round(pRect.top), left: Math.round(pRect.left) } : null
     };
   })()`);
 
-  assert(scrollInfo.fixedHeaderDisplay !== 'none' && scrollInfo.fixedHeaderBottom >= 80, `Sticky .c-fixed-header--scroll active while scrolled (${JSON.stringify(scrollInfo)})`);
-  assert(scrollInfo.pillStart !== null, 'Found .bb-unread-wall-pill');
+  assert(scrollInfo.pillZ > scrollInfo.menuPathZ && scrollInfo.pillZ > scrollInfo.fixedHeaderZ, `Pill z-index (${scrollInfo.pillZ}) above #BH-menu-path (${scrollInfo.menuPathZ}) & .c-fixed-header--scroll (${scrollInfo.fixedHeaderZ})`);
+  assert(scrollInfo.pillZ < scrollInfo.mainNavZ, `Pill z-index (${scrollInfo.pillZ}) stays below .main-nav (${scrollInfo.mainNavZ})`);
+  assert(scrollInfo.isCompact && scrollInfo.pillWidth > 0 && scrollInfo.pillWidth <= 105, `Compact pill width is tight (${scrollInfo.pillWidth}x${scrollInfo.pillHeight})`);
 
-  // Drag pill aggressively upward to y=15 (trying to slam into .c-fixed-header--scroll & .main-nav)
+  // Drag pill upward into the secondary nav band (44..84px) & over .c-fixed-header--scroll
   const { cx, cy } = scrollInfo.pillStart;
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy });
   await sleep(50);
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 });
   await sleep(60);
-  for (const [dx, targetY] of [[-20, 130], [-60, 100], [-100, 60], [-140, 20]]) {
+  for (const [dx, targetY] of [[-20, 120], [-40, 80], [-60, 40], [-80, 10]]) {
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx + dx, y: targetY, button: 'left', buttons: 1 });
     await sleep(50);
   }
 
-  // Sample right before release (while dragging & fully visible)
   const duringDrag = await evalJs(`(() => {
-    const fixedHeader = document.querySelector('.c-fixed-header--scroll');
+    const mainNav = document.querySelector('.main-nav');
     const pill = document.querySelector('.bb-unread-wall-pill');
-    const fhRect = fixedHeader.getBoundingClientRect();
+    const mnRect = mainNav.getBoundingClientRect();
     const pRect = pill.getBoundingClientRect();
+    const hitEl = document.elementFromPoint(Math.round(pRect.left + pRect.width / 2), Math.round(pRect.top + pRect.height / 2));
     return {
-      fixedHeaderBottom: Math.round(fhRect.bottom),
+      mainNavBottom: Math.round(mnRect.bottom),
       pillTop: Math.round(pRect.top),
-      pillStyleTop: parseInt(pill.style.top, 10),
       pillLeft: Math.round(pRect.left),
-      gapPx: Math.round(pRect.top - fhRect.bottom)
+      pillOnTopOfSecondaryNav: Boolean(hitEl && (hitEl === pill || pill.contains(hitEl)))
     };
   })()`);
 
-  await screenshot('harness/.artifacts/verify-pill-header-clearance.png');
+  await screenshot('harness/.artifacts/verify-pill-compact-docked.png');
 
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx - 140, y: 20, button: 'left', buttons: 0, clickCount: 1 });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx - 80, y: 10, button: 'left', buttons: 0, clickCount: 1 });
   await sleep(200);
 
   const afterDrag = await evalJs(`(() => {
-    const fixedHeader = document.querySelector('.c-fixed-header--scroll');
     const pill = document.querySelector('.bb-unread-wall-pill');
-    const fhRect = fixedHeader.getBoundingClientRect();
     return {
-      fixedHeaderBottom: Math.round(fhRect.bottom),
       pillStyleTop: parseInt(pill.style.top, 10),
       pillStyleLeft: parseInt(pill.style.left, 10)
     };
   })()`);
 
   assert(
-    duringDrag.pillLeft < scrollInfo.pillStart.left - 80,
-    `Drag actually moved pill horizontally (${scrollInfo.pillStart.left} -> ${duringDrag.pillLeft})`
+    duringDrag.pillTop === duringDrag.mainNavBottom + 4,
+    `Pill freely reaches secondary-nav band and stops cleanly at mainNav.bottom + 4px (${JSON.stringify(duringDrag)})`
   );
   assert(
-    duringDrag.pillTop < scrollInfo.pillStart.top - 40,
-    `Drag actually moved pill upward (${scrollInfo.pillStart.top} -> ${duringDrag.pillTop})`
+    duringDrag.pillOnTopOfSecondaryNav,
+    `Hit-test confirms pill renders ON TOP of .c-fixed-header--scroll (${JSON.stringify(duringDrag)})`
   );
   assert(
-    duringDrag.pillTop === duringDrag.fixedHeaderBottom + 8,
-    `Pill clamped cleanly at fixedHeaderBottom + 8px during drag (${JSON.stringify(duringDrag)})`
-  );
-  assert(
-    afterDrag.pillStyleTop === afterDrag.fixedHeaderBottom + 8,
-    `Saved inline top stayed clamped at fixedHeaderBottom + 8px after release (${JSON.stringify(afterDrag)})`
+    afterDrag.pillStyleTop === duringDrag.mainNavBottom + 4,
+    `Saved inline top preserved at ${duringDrag.mainNavBottom + 4}px after release (${JSON.stringify(afterDrag)})`
   );
 
   return { ok: true, assertionsCount: assertions.length, btnInfo, afterNav, scrollInfo, duringDrag, afterDrag };
