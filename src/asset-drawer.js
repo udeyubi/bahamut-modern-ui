@@ -414,12 +414,6 @@
               <div class="bb-ad-pack-strip" data-sticker-packs></div>
               <button type="button" class="bb-ad-pack-nav" data-pack-next title="下一頁貼圖包" aria-label="下一頁">›</button>
             </div>
-            <form class="bb-ad-sticker-rename" data-sticker-rename hidden>
-              <img class="bb-ad-sticker-rename__thumb" data-rename-thumb alt="" />
-              <input type="text" class="bb-ad-input bb-ad-sticker-rename__input" data-rename-input maxlength="30" placeholder="輸入貼圖名稱（留空可清除）" />
-              <button type="submit" class="bb-ad-btn bb-ad-btn--primary">儲存</button>
-              <button type="button" class="bb-ad-btn" data-rename-cancel>✕</button>
-            </form>
             <div class="bb-ad-scroll">
               <div class="bb-ad-sticker-head" data-sticker-head hidden>
                 <p class="bb-ad-pack-title" data-sticker-title></p>
@@ -513,7 +507,7 @@
       }
     });
 
-    // Sticker search, pack < > nav arrows, and inline rename form
+    // Sticker search & pack < > nav arrows
     const stickerSearchInput = el.querySelector('[data-sticker-search]');
     stickerSearchInput.addEventListener('input', () => {
       stickerSearchQuery = stickerSearchInput.value.trim();
@@ -530,32 +524,6 @@
       packStrip.scrollBy({ left: 210, behavior: 'smooth' });
     });
     packStrip.addEventListener('scroll', updatePackNavButtons, { passive: true });
-
-    const renameForm = el.querySelector('[data-sticker-rename]');
-    const renameInput = el.querySelector('[data-rename-input]');
-    el.querySelector('[data-rename-cancel]').addEventListener('click', closeStickerRename);
-    renameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeStickerRename();
-      }
-    });
-    renameForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!renamingSticker) return;
-      const key = stickerKey(renamingSticker.packId, renamingSticker.sid);
-      const nextName = renameInput.value.trim().slice(0, 30);
-      if (nextName) {
-        stickerNamesMap[key] = nextName;
-      } else {
-        delete stickerNamesMap[key];
-      }
-      await storageLocalSet({ [STICKER_NAMES_KEY]: stickerNamesMap }).catch(() => {});
-      closeStickerRename();
-      renderSelectedStickerPack();
-      setFeedback(nextName ? `已命名貼圖為「${nextName}」` : '已清除貼圖名稱');
-    });
 
     // Home images Load More
     el.querySelector('[data-home-more]').addEventListener('click', () => {
@@ -732,24 +700,105 @@
     nextBtn.disabled = maxScroll <= 1 || strip.scrollLeft >= maxScroll - 1;
   }
 
+  let renameBackdropEl = null;
+
   function openStickerRename(packId, sid, url) {
-    if (!drawerEl) return;
+    closeStickerRename();
+    if (!document.body) return;
     renamingSticker = { packId, sid, url };
-    const form = drawerEl.querySelector('[data-sticker-rename]');
-    const thumb = drawerEl.querySelector('[data-rename-thumb]');
-    const input = drawerEl.querySelector('[data-rename-input]');
+    const currentName = stickerNamesMap[stickerKey(packId, sid)] || '';
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'bb-ad-rename-backdrop';
+    backdrop.innerHTML = `
+      <form class="bb-ad-rename-modal" role="dialog" aria-modal="true" aria-label="命名貼圖">
+        <div class="bb-ad-rename-header">
+          <h3>自訂貼圖名稱</h3>
+          <button type="button" class="bb-ad-close" data-rename-cancel title="關閉 (Esc)" aria-label="關閉">✕</button>
+        </div>
+        <div class="bb-ad-rename-body">
+          <div class="bb-ad-rename-preview">
+            <img data-rename-thumb alt="" />
+          </div>
+          <input type="text" class="bb-ad-input" data-rename-input maxlength="30" placeholder="輸入方便搜尋的貼圖名稱（最多 30 字）" />
+        </div>
+        <div class="bb-ad-rename-footer">
+          <button type="button" class="bb-ad-btn" data-rename-clear${currentName ? '' : ' hidden'}>清除名稱</button>
+          <div class="bb-ad-rename-footer__right">
+            <button type="button" class="bb-ad-btn" data-rename-cancel>取消</button>
+            <button type="submit" class="bb-ad-btn bb-ad-btn--primary">儲存</button>
+          </div>
+        </div>
+      </form>
+    `;
+
+    const form = backdrop.querySelector('.bb-ad-rename-modal');
+    const thumb = backdrop.querySelector('[data-rename-thumb]');
+    const input = backdrop.querySelector('[data-rename-input]');
+    const clearBtn = backdrop.querySelector('[data-rename-clear]');
     thumb.src = url;
-    input.value = stickerNamesMap[stickerKey(packId, sid)] || '';
-    form.hidden = false;
-    input.focus();
-    input.select();
+    input.value = currentName;
+
+    const saveName = async (nextRaw) => {
+      const key = stickerKey(packId, sid);
+      const nextName = String(nextRaw || '').trim().slice(0, 30);
+      if (nextName) {
+        stickerNamesMap[key] = nextName;
+      } else {
+        delete stickerNamesMap[key];
+      }
+      await storageLocalSet({ [STICKER_NAMES_KEY]: stickerNamesMap }).catch(() => {});
+      closeStickerRename();
+      renderSelectedStickerPack();
+      setFeedback(nextName ? `已命名貼圖為「${nextName}」` : '已清除貼圖名稱');
+    };
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void saveName(input.value);
+    });
+    clearBtn.addEventListener('click', () => {
+      void saveName('');
+    });
+    backdrop.querySelectorAll('[data-rename-cancel]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeStickerRename();
+      });
+    });
+
+    let mousedownOnBg = false;
+    backdrop.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      mousedownOnBg = e.target === backdrop;
+    });
+    backdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (mousedownOnBg && e.target === backdrop) closeStickerRename();
+      mousedownOnBg = false;
+    });
+    attachWheelLock(backdrop);
+
+    document.body.appendChild(backdrop);
+    renameBackdropEl = backdrop;
+    requestAnimationFrame(() => {
+      if (renameBackdropEl === backdrop) {
+        backdrop.classList.add('bb-open');
+        input.focus();
+        input.select();
+      }
+    });
   }
 
   function closeStickerRename() {
     renamingSticker = null;
-    if (!drawerEl) return;
-    const form = drawerEl.querySelector('[data-sticker-rename]');
-    if (form) form.hidden = true;
+    if (!renameBackdropEl) return;
+    const target = renameBackdropEl;
+    renameBackdropEl = null;
+    target.classList.remove('bb-open');
+    setTimeout(() => {
+      if (target.isConnected) target.remove();
+    }, 180);
   }
 
   function readNativeRecentStickers() {
@@ -1346,7 +1395,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'toolbarBtn bb-drawer-qr-btn';
-    btn.dataset.bbAdRev = '6';
+    btn.dataset.bbAdRev = '7';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
     btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
@@ -1369,7 +1418,7 @@
     const btn = document.createElement('a');
     btn.href = 'javascript:;';
     btn.className = 'bb-drawer-comment-btn';
-    btn.dataset.bbAdRev = '6';
+    btn.dataset.bbAdRev = '7';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
     btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
@@ -1467,6 +1516,7 @@
       if (!(t instanceof Element)) return;
       if (
         t.closest('.bb-asset-drawer') ||
+        t.closest('.bb-ad-rename-backdrop') ||
         t.closest('.c-quick-reply') ||
         t.closest('.c-reply__editor') ||
         t.closest('.reply-input') ||
