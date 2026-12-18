@@ -8,6 +8,7 @@
   const MAX_GAP_PAGES_AFTER_POST = 5;
   const NAV_OFFSET = 96;
   let activePinStop = null;
+  let pinScrollSuppressUntil = 0;
 
   const {
     resolveMyUserId,
@@ -896,7 +897,14 @@
 
         if (!autoPagerEnabled) return;
 
-        if (scrollingUp && currentY <= 120 && Date.now() >= prevCooldownUntil && hasPrevPage && !isLoadingPrev) {
+        if (
+          scrollingUp &&
+          currentY <= 120 &&
+          Date.now() >= prevCooldownUntil &&
+          Date.now() >= pinScrollSuppressUntil &&
+          hasPrevPage &&
+          !isLoadingPrev
+        ) {
           loadPrevPage();
         }
 
@@ -1598,8 +1606,20 @@
     window.addEventListener('scroll', updateSwap, { passive: true });
   }
 
+  function isScrollablePinTarget(el) {
+    if (!(el instanceof Element) || !el.isConnected) return false;
+    if (el.getClientRects().length === 0) return false;
+    let cur = el;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const cs = getComputedStyle(cur);
+      if (cs.display === 'none' || cs.position === 'fixed') return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
   function pinElementToTop(target, targetTop, maxDurationMs = 6000) {
-    if (!target) return;
+    if (!isScrollablePinTarget(target)) return;
     if (typeof activePinStop === 'function') {
       activePinStop();
     }
@@ -1631,11 +1651,25 @@
     };
 
     const align = () => {
-      if (stopped || !target.isConnected) return;
+      if (stopped) return;
+      if (!isScrollablePinTarget(target)) {
+        stopTracking();
+        return;
+      }
       const rect = target.getBoundingClientRect();
       const delta = rect.top - targetTop;
       if (Math.abs(delta) > 1) {
+        const beforeScrollY = window.scrollY;
+        pinScrollSuppressUntil = Date.now() + 250;
         window.scrollBy({ top: delta, behavior: 'instant' });
+        const scrolled = window.scrollY - beforeScrollY;
+        if (Math.abs(scrolled) > 1) {
+          const afterTop = target.getBoundingClientRect().top;
+          if (Math.abs(afterTop - rect.top) < 0.5) {
+            window.scrollTo({ top: beforeScrollY, behavior: 'instant' });
+            stopTracking();
+          }
+        }
       }
     };
 
@@ -1671,20 +1705,32 @@
     const rawHash = location.hash ? decodeURIComponent(location.hash.slice(1)) : '';
     if (!rawHash) return false;
 
-    const NAV_OFFSET = 96;
     const findTarget = () => {
+      if (rawHash.toLowerCase() === 'down') {
+        const posts = document.querySelectorAll('.main-container__center section.c-section[id^="post_"]');
+        for (let i = posts.length - 1; i >= 0; i--) {
+          if (isScrollablePinTarget(posts[i])) return posts[i];
+        }
+      }
+
       const byId = document.getElementById(rawHash);
-      if (byId) return byId;
+      if (isScrollablePinTarget(byId)) return byId;
+
       const byPostId = /^\d+$/.test(rawHash) ? document.getElementById(`post_${rawHash}`) : null;
-      if (byPostId) return byPostId;
+      if (isScrollablePinTarget(byPostId)) return byPostId;
+
       const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(rawHash) : rawHash.replace(/"/g, '\\"');
       const byName = document.querySelector(`a[name="${escaped}"]`);
       if (byName) {
         let next = byName.nextElementSibling;
-        while (next && next.tagName === 'A' && !next.textContent.trim()) {
+        while (
+          next &&
+          ((next.tagName === 'A' && !next.textContent.trim()) || !isScrollablePinTarget(next))
+        ) {
           next = next.nextElementSibling;
         }
-        return next || byName;
+        if (isScrollablePinTarget(next)) return next;
+        if (isScrollablePinTarget(byName)) return byName;
       }
       return null;
     };
