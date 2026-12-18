@@ -185,6 +185,26 @@ html[data-theme="dark"] .bb-x-name {
   color: #f4f4f5 !important;
 }
 
+.bb-x-author-line .bb-x-usertitle {
+  display: inline-flex !important;
+  align-items: center !important;
+  margin: 0 !important;
+  padding: 2px 6px !important;
+  border-radius: 3px !important;
+  background: rgba(17, 126, 150, 0.1) !important;
+  color: #117e96 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  line-height: 1.35 !important;
+  text-shadow: none !important;
+  max-width: 100%;
+}
+
+html[data-theme="dark"] .bb-x-author-line .bb-x-usertitle {
+  background: rgba(0, 176, 182, 0.15) !important;
+  color: #00b0b6 !important;
+}
+
 .bb-x-handle {
   font-size: 13.5px;
   color: #71717a !important;

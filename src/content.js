@@ -1771,6 +1771,7 @@
     const EDIT_RETURN_KEY = 'bb_edit_return_target';
     const EDIT_RETURN_TTL_MS = 30 * 60 * 1000;
     const PRESERVED_PARAMS = ['bsn', 'snA', 'subbsn', 's_author', 's_sort', 's_key', 's_type', 'gp', 'media'];
+    const isCoPage = /\/Co\.php$/i.test(location.pathname);
 
     function getCurrentThreadParams() {
       const sp = new URLSearchParams(location.search);
@@ -1780,7 +1781,21 @@
       return { sp, bsn, snA, sAuthor };
     }
 
+    function readTippyOptionData(root) {
+      const btn =
+        root?.querySelector?.('.tippy-option-menu[data-tippy]') ||
+        document.querySelector('.tippy-option-menu[aria-expanded="true"][data-tippy]');
+      const raw = btn?.getAttribute('data-tippy');
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw);
+      } catch (_) {
+        return null;
+      }
+    }
+
     function getRenderedPageNum() {
+      if (isCoPage) return 0;
       const n = parseInt(document.querySelector('#BH-pagebtn .pagenow')?.textContent?.trim() || '', 10);
       if (Number.isFinite(n) && n > 0) return n;
       const urlPage = parseInt(new URLSearchParams(location.search).get('page') || '1', 10);
@@ -1789,7 +1804,8 @@
 
     function buildThreadPageUrl(pageNum, opts = {}) {
       const current = new URL(location.href);
-      const next = new URL(current.pathname, current.origin);
+      const targetPath = opts.pathname || current.pathname;
+      const next = new URL(targetPath, current.origin);
       for (const key of PRESERVED_PARAMS) {
         const val = current.searchParams.get(key);
         if (val !== null && val !== '') next.searchParams.set(key, val);
@@ -1800,10 +1816,11 @@
         if (opts.sAuthor) next.searchParams.set('s_author', opts.sAuthor);
         else next.searchParams.delete('s_author');
       }
-      if (opts.gothis) {
+      if (opts.sn) {
         next.searchParams.delete('page');
-        next.searchParams.set('gothis', String(opts.gothis));
+        next.searchParams.set('sn', String(opts.sn));
       } else if (pageNum > 0) {
+        next.searchParams.delete('sn');
         next.searchParams.set('page', String(pageNum));
       }
       return next.toString();
@@ -1816,8 +1833,15 @@
       if (!post) return;
       const sn = post.id.replace(/^post_/, '');
       if (!sn) return;
-      const page = parseInt(post.dataset.bbPage || '', 10) || getRenderedPageNum();
-      lastInteractedPost = { sn, page, ts: Date.now() };
+      const page = isCoPage ? 0 : parseInt(post.dataset.bbPage || '', 10) || getRenderedPageNum();
+      const tippyData = readTippyOptionData(post);
+      lastInteractedPost = {
+        sn,
+        page,
+        bsn: tippyData?.bsn ? String(tippyData.bsn) : '',
+        snA: tippyData?.snA ? String(tippyData.snA) : '',
+        ts: Date.now()
+      };
     }
 
     document.addEventListener('pointerdown', recordPostInteraction, true);
@@ -1830,21 +1854,35 @@
         const editLink = e.target?.closest?.('a[data-action="edit"]');
         if (!editLink) return;
 
-        const { sp, bsn, snA, sAuthor } = getCurrentThreadParams();
+        const { sp, bsn: curBsn, snA: curSnA, sAuthor } = getCurrentThreadParams();
         const directPost = editLink.closest('section.c-section[id^="post_"]');
-        let sn = directPost ? directPost.id.replace(/^post_/, '') : '';
-        let page = directPost ? parseInt(directPost.dataset.bbPage || '', 10) || getRenderedPageNum() : 0;
+        const activeTippy = readTippyOptionData(directPost);
 
-        if (!sn && lastInteractedPost && Date.now() - lastInteractedPost.ts < 60 * 1000) {
-          sn = lastInteractedPost.sn;
-          page = lastInteractedPost.page;
+        let bsn = curBsn || (activeTippy?.bsn ? String(activeTippy.bsn) : '');
+        let snA = curSnA || (activeTippy?.snA ? String(activeTippy.snA) : '');
+        let sn = directPost
+          ? directPost.id.replace(/^post_/, '')
+          : activeTippy?.sn
+            ? String(activeTippy.sn)
+            : '';
+        let page = isCoPage
+          ? 0
+          : directPost
+            ? parseInt(directPost.dataset.bbPage || '', 10) || getRenderedPageNum()
+            : 0;
+
+        if (lastInteractedPost && Date.now() - lastInteractedPost.ts < 60 * 1000) {
+          if (!sn) sn = lastInteractedPost.sn;
+          if (!page && !isCoPage) page = lastInteractedPost.page;
+          if (!bsn && lastInteractedPost.bsn) bsn = lastInteractedPost.bsn;
+          if (!snA && lastInteractedPost.snA) snA = lastInteractedPost.snA;
         }
-        if (!page) {
+        if (!page && !isCoPage) {
           page = getRenderedPageNum();
         }
 
-        // Patch location.search with the true page so Bahamut's own edit handler doesn't fall back to page=1
-        if (page > 0 && sp.get('page') !== String(page)) {
+        // Patch location.search with the true page on C.php so Bahamut's own edit handler doesn't fall back to page=1
+        if (!isCoPage && page > 0 && sp.get('page') !== String(page)) {
           try {
             history.replaceState(null, '', buildThreadPageUrl(page));
           } catch (_) {}
@@ -1870,53 +1908,79 @@
       true
     );
 
-    // Handle returning to C.php after finishing an edit
-    try {
-      const raw = sessionStorage.getItem(EDIT_RETURN_KEY);
-      if (!raw) return false;
-      const rec = JSON.parse(raw);
-      if (!rec?.bsn || !rec?.snA || !rec?.sn) {
-        sessionStorage.removeItem(EDIT_RETURN_KEY);
-        return false;
+    function readValidReturnRecord() {
+      try {
+        const raw = sessionStorage.getItem(EDIT_RETURN_KEY);
+        if (!raw) return null;
+        const rec = JSON.parse(raw);
+        if (!rec?.bsn || !rec?.snA || !rec?.sn) {
+          sessionStorage.removeItem(EDIT_RETURN_KEY);
+          return null;
+        }
+        if (Date.now() - (rec.ts || 0) > EDIT_RETURN_TTL_MS) {
+          sessionStorage.removeItem(EDIT_RETURN_KEY);
+          return null;
+        }
+        const { bsn, snA } = getCurrentThreadParams();
+        if (String(bsn) !== String(rec.bsn) || String(snA) !== String(rec.snA)) {
+          return null;
+        }
+        const ref = document.referrer || '';
+        const fromEditPage = !ref || /\/post1\.php|\/post2\.php|\/post\/\d+\/edit\//i.test(ref);
+        if (!fromEditPage && !rec.redirected) {
+          return null;
+        }
+        return rec;
+      } catch (_) {
+        return null;
       }
-      if (Date.now() - (rec.ts || 0) > EDIT_RETURN_TTL_MS) {
-        sessionStorage.removeItem(EDIT_RETURN_KEY);
-        return false;
-      }
+    }
 
-      const { bsn, snA } = getCurrentThreadParams();
-      if (String(bsn) !== String(rec.bsn) || String(snA) !== String(rec.snA)) {
-        return false;
-      }
+    function redirectIfTargetMissing() {
+      if (isCoPage) return false;
+      const rec = readValidReturnRecord();
+      if (!rec) return false;
+      if (document.getElementById(`post_${rec.sn}`)) return false;
 
-      const ref = document.referrer || '';
-      const fromEditPage = !ref || /\/post1\.php|\/post2\.php|\/post\/\d+\/edit\//i.test(ref);
-      if (!fromEditPage && !rec.redirected) {
-        return false;
-      }
-
-      const targetPost = document.getElementById(`post_${rec.sn}`);
-      if (targetPost) {
-        sessionStorage.removeItem(EDIT_RETURN_KEY);
-        targetPost.classList.remove('bb-new-post-highlight');
-        void targetPost.offsetWidth;
-        targetPost.classList.add('bb-new-post-highlight');
-        pinElementToTop(targetPost, NAV_OFFSET, 4500);
-        return true;
-      }
-
-      // Target post is not on the page Bahamut redirected us to (e.g. bounced to page 1)
+      // Target post is not on the page Bahamut redirected us to (e.g. bounced to page 1 or shifted pages)
       if (!rec.redirected) {
         const currentPage = getRenderedPageNum();
+        const { sAuthor: currentSAuthor } = getCurrentThreadParams();
         rec.redirected = true;
-        sessionStorage.setItem(EDIT_RETURN_KEY, JSON.stringify(rec));
+        try {
+          sessionStorage.setItem(EDIT_RETURN_KEY, JSON.stringify(rec));
+        } catch (_) {}
 
-        const targetUrl =
-          rec.page > 0 && rec.page !== currentPage
-            ? buildThreadPageUrl(rec.page, { bsn: rec.bsn, snA: rec.snA, sAuthor: rec.sAuthor })
-            : !rec.sAuthor
-              ? buildThreadPageUrl(0, { bsn: rec.bsn, snA: rec.snA, gothis: rec.sn })
-              : '';
+        let targetUrl = '';
+        if (rec.sAuthor) {
+          const sameAuthor = currentSAuthor.toLowerCase() === rec.sAuthor.toLowerCase();
+          if (rec.page > 0 && (rec.page !== currentPage || !sameAuthor)) {
+            targetUrl = buildThreadPageUrl(rec.page, {
+              pathname: '/C.php',
+              bsn: rec.bsn,
+              snA: rec.snA,
+              sAuthor: rec.sAuthor
+            });
+          } else {
+            // Fallback to exact post via sn= (s_author doesn't support sn= on C.php)
+            targetUrl = buildThreadPageUrl(0, {
+              pathname: '/C.php',
+              bsn: rec.bsn,
+              snA: rec.snA,
+              sAuthor: '',
+              sn: rec.sn
+            });
+          }
+        } else {
+          // C.php?bsn=...&snA=...&sn=<sn> resolves directly to the exact current page even if floors shifted
+          targetUrl = buildThreadPageUrl(0, {
+            pathname: '/C.php',
+            bsn: rec.bsn,
+            snA: rec.snA,
+            sAuthor: '',
+            sn: rec.sn
+          });
+        }
 
         if (targetUrl && targetUrl !== location.href) {
           location.replace(targetUrl);
@@ -1924,11 +1988,36 @@
         }
       }
 
-      sessionStorage.removeItem(EDIT_RETURN_KEY);
-      return false;
-    } catch (_) {
+      try {
+        sessionStorage.removeItem(EDIT_RETURN_KEY);
+      } catch (_) {}
       return false;
     }
+
+    function pinReturnedPostIfPresent() {
+      if (isCoPage) return false;
+      const rec = readValidReturnRecord();
+      if (!rec) return false;
+
+      const targetPost = document.getElementById(`post_${rec.sn}`);
+      if (targetPost) {
+        try {
+          sessionStorage.removeItem(EDIT_RETURN_KEY);
+        } catch (_) {}
+        targetPost.classList.remove('bb-new-post-highlight');
+        void targetPost.offsetWidth;
+        targetPost.classList.add('bb-new-post-highlight');
+        pinElementToTop(targetPost, NAV_OFFSET, 4500);
+        return true;
+      }
+
+      try {
+        sessionStorage.removeItem(EDIT_RETURN_KEY);
+      } catch (_) {}
+      return false;
+    }
+
+    return { redirectIfTargetMissing, pinReturnedPostIfPresent };
   }
 
   function initYouTubePlayIndicator() {
@@ -2400,6 +2489,10 @@
   }
 
   function init() {
+    const editReturn = initEditPostReturnAnchor();
+    if (editReturn.redirectIfTargetMissing()) {
+      return;
+    }
     initStickyHeaderSwap();
     initTwitterCardsOnPage();
     initQuickReplyModal();
@@ -2407,7 +2500,7 @@
     initAutoPager();
     initCommentCharCounter?.();
     initYouTubePlayIndicator();
-    const handledEditReturn = initEditPostReturnAnchor();
+    const handledEditReturn = editReturn.pinReturnedPostIfPresent();
     const handledHash = handledEditReturn ? true : fixInitialAnchorOffset();
     if (!handledHash) {
       initReloadScrollAnchor();

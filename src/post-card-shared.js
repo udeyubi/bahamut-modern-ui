@@ -90,6 +90,7 @@
 
   function buildTwitterHeader(postEl, options = {}) {
     const usernameEl = postEl.querySelector('.c-post__header__author .username');
+    const usertitleEl = postEl.querySelector('.c-post__header__author .usertitle');
     const useridEl = postEl.querySelector('.c-post__header__author .userid');
     const floorEl = postEl.querySelector('.c-post__header__author .floor');
     const postCountEl = postEl.querySelector('.c-post__header__author .postcount');
@@ -154,6 +155,12 @@
     nameLink.rel = 'noopener';
     nameLink.textContent = username;
     lineDiv.appendChild(nameLink);
+
+    const usertitleText = usertitleEl?.textContent?.trim() || '';
+    if (usertitleEl && usertitleText) {
+      usertitleEl.classList.add('bb-x-usertitle');
+      lineDiv.appendChild(usertitleEl);
+    }
 
     if (userid) {
       const handleLink = document.createElement('a');
