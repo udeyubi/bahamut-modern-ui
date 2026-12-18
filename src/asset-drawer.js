@@ -1077,7 +1077,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'toolbarBtn bb-drawer-qr-btn';
-    btn.dataset.bbAdRev = '3';
+    btn.dataset.bbAdRev = '4';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
     btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
@@ -1100,7 +1100,7 @@
     const btn = document.createElement('a');
     btn.href = 'javascript:;';
     btn.className = 'bb-drawer-comment-btn';
-    btn.dataset.bbAdRev = '3';
+    btn.dataset.bbAdRev = '4';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
     btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;

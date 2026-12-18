@@ -942,7 +942,12 @@ html[data-theme="dark"] .bb-ad-feedback {
 }
 
 html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn .bb-drawer-qr-icon--default {
-  filter: drop-shadow(rgba(51, 204, 204, 0.6) 0px 0px 1px);
+  filter: drop-shadow(0px 0px 1px rgba(51, 204, 204, 0.6));
+}
+
+html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn:hover .bb-drawer-qr-icon--active,
+html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn.is-active .bb-drawer-qr-icon--active {
+  filter: drop-shadow(0px 0px 10px rgba(255, 255, 255, 0.6));
 }
 
 /* ---------- Trigger Button inside Comment Box .comment_icon ----------
