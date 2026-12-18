@@ -392,8 +392,20 @@
       firstAnchor = firstAnchor.previousElementSibling;
     }
 
-    const topBar = createBar('bb-pager-top');
-    firstAnchor.before(topBar);
+    // Only mount topBar when Bahamut natively rendered a top pagination slot (multi-page threads)
+    // or when a previous page exists; single-page threads have no top slot, so injecting a 44px bar
+    // above the first post would push the article down and cause ~0.055 CLS.
+    const hasNativeTopPager = Array.from(
+      center.querySelectorAll(':scope > section.c-section > .c-section__main.page')
+    ).some((el) => {
+      const sec = el.closest('section.c-section');
+      return Boolean(sec && (sec.compareDocumentPosition(firstPost) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    const shouldMountTopBar = hasNativeTopPager || hasPrevPage;
+    const topBar = shouldMountTopBar ? createBar('bb-pager-top') : null;
+    if (topBar) {
+      firstAnchor.before(topBar);
+    }
 
     // Insert bottom bar right after the last post
     const lastPost = initialPosts[initialPosts.length - 1];
@@ -401,6 +413,7 @@
     lastPost.insertAdjacentElement('afterend', bottomBar);
 
     function renderTopBar(errorMsg = '') {
+      if (!topBar) return;
       topBar.classList.remove('bb-clickable', 'bb-done');
       if (isLoadingPrev) {
         topBar.innerHTML = `<span class="bb-spinner"></span><span>正在載入第 ${minLoadedPage - 1} 頁…</span>`;
@@ -500,7 +513,7 @@
     }
 
     async function loadPrevPage() {
-      if (isLoadingPrev || !hasPrevPage || minLoadedPage <= 1) return;
+      if (!topBar || isLoadingPrev || !hasPrevPage || minLoadedPage <= 1) return;
       const targetPage = minLoadedPage - 1;
       isLoadingPrev = true;
       renderTopBar();
@@ -756,7 +769,7 @@
     });
 
     // Manual click fallback on top/bottom bars
-    topBar.addEventListener('click', () => {
+    topBar?.addEventListener('click', () => {
       if (hasPrevPage && !isLoadingPrev) loadPrevPage();
     });
     bottomBar.addEventListener('click', () => {
