@@ -206,15 +206,28 @@
       }
     }
 
+    let focusRetryTimer = null;
+
     function openModal() {
       replySection.classList.add('bb-open');
       document.body.classList.add('bb-reply-modal-open');
+      clearTimeout(focusRetryTimer);
       requestAnimationFrame(() => {
         focusEditor();
+        // If clicked right after page load before bahaRte finishes binding focus,
+        // retry once for logged-in users so #postTips dismisses cleanly.
+        if (myUserId && quickReply.querySelector('#postTips')) {
+          focusRetryTimer = setTimeout(() => {
+            if (replySection.classList.contains('bb-open') && quickReply.querySelector('#postTips')) {
+              focusEditor();
+            }
+          }, 220);
+        }
       });
     }
 
     function closeModal() {
+      clearTimeout(focusRetryTimer);
       replySection.classList.remove('bb-open');
       document.body.classList.remove('bb-reply-modal-open');
       const tplBox = quickReply.querySelector('#add-template_box');

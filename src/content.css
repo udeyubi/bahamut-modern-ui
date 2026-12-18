@@ -120,6 +120,7 @@ section.c-section.bb-reply-modal .c-editor__input {
 }
 
 section.c-section.bb-reply-modal .c-article.content-edit {
+  position: relative !important;
   flex: 1 1 auto !important;
   min-height: 0 !important;
 }
