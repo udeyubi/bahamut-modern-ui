@@ -609,39 +609,27 @@ html[data-theme="dark"] .bb-unread-wall-pill:not(.bb-unread-wall-pill--recent) {
   filter: none;
 }
 
-/* Compact stacked style: circular megaphone orb on top + counter pill below */
-.bb-unread-wall-pill.bb-unread-wall-pill--compact,
-.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent,
-html[data-theme="dark"] .bb-unread-wall-pill.bb-unread-wall-pill--compact:not(.bb-unread-wall-pill--recent) {
+/* Compact circular style: single circle with megaphone icon on top & count below */
+.bb-unread-wall-pill.bb-unread-wall-pill--compact {
+  box-sizing: border-box;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 3px;
+  width: 54px;
+  height: 54px;
   padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
+  border-radius: 50%;
 }
 
-.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent:hover {
-  background: transparent;
+.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent {
+  padding: 0;
+  gap: 3px;
 }
 
 .bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-icon {
-  box-sizing: border-box;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: #117e96;
-  color: #ffffff;
-  box-shadow: 0 5px 16px rgba(17, 126, 150, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
-  transition: background-color 0.15s ease, filter 0.15s ease;
-}
-
-html[data-theme="dark"] .bb-unread-wall-pill.bb-unread-wall-pill--compact:not(.bb-unread-wall-pill--recent) .bb-unread-wall-pill-icon {
-  background: #1496ab;
-  box-shadow: 0 5px 18px rgba(20, 150, 171, 0.48), 0 2px 8px rgba(0, 0, 0, 0.36);
+  width: 20px;
+  height: 20px;
 }
 
 .bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-icon svg {
@@ -650,41 +638,11 @@ html[data-theme="dark"] .bb-unread-wall-pill.bb-unread-wall-pill--compact:not(.b
 }
 
 .bb-unread-wall-pill.bb-unread-wall-pill--compact .bb-unread-wall-pill-text {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 48px;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: #117e96;
-  color: #ffffff;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
+  letter-spacing: 0.1px;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 3px 10px rgba(17, 126, 150, 0.42), 0 1px 4px rgba(0, 0, 0, 0.24);
-  transition: background-color 0.15s ease, filter 0.15s ease;
-}
-
-html[data-theme="dark"] .bb-unread-wall-pill.bb-unread-wall-pill--compact:not(.bb-unread-wall-pill--recent) .bb-unread-wall-pill-text {
-  background: #1496ab;
-  box-shadow: 0 3px 12px rgba(20, 150, 171, 0.45), 0 1px 4px rgba(0, 0, 0, 0.34);
-}
-
-.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent .bb-unread-wall-pill-icon,
-.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent .bb-unread-wall-pill-text {
-  background: rgba(39, 39, 44, 0.86);
-  color: rgba(244, 244, 245, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
-}
-
-.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent:hover .bb-unread-wall-pill-icon,
-.bb-unread-wall-pill.bb-unread-wall-pill--compact.bb-unread-wall-pill--recent:hover .bb-unread-wall-pill-text {
-  background: rgba(56, 56, 64, 0.94);
 }
 
 /* Wall Backdrop & Vertical Peek Track (preserves exact .bb-notice-dialog-card dimensions) */

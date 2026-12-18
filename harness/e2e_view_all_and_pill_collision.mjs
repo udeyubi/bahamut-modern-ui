@@ -116,7 +116,7 @@ export async function run(ctx) {
   assert(scrollInfo.pillZ > scrollInfo.menuPathZ && scrollInfo.pillZ > scrollInfo.fixedHeaderZ, `Pill z-index (${scrollInfo.pillZ}) above #BH-menu-path (${scrollInfo.menuPathZ}) & .c-fixed-header--scroll (${scrollInfo.fixedHeaderZ})`);
   assert(scrollInfo.pillZ < scrollInfo.mainNavZ, `Pill z-index (${scrollInfo.pillZ}) stays below .main-nav (${scrollInfo.mainNavZ})`);
   assert(scrollInfo.isCompact && scrollInfo.iconAboveText, `Compact pill uses vertical stacked layout (icon above text, ${JSON.stringify(scrollInfo)})`);
-  assert(scrollInfo.pillWidth <= 64 && scrollInfo.pillHeight >= 58, `Compact stacked pill keeps slim width & full stacked height (${scrollInfo.pillWidth}x${scrollInfo.pillHeight})`);
+  assert(scrollInfo.pillWidth === 54 && scrollInfo.pillHeight === 54, `Compact circular pill is exact 54x54 circle (${scrollInfo.pillWidth}x${scrollInfo.pillHeight})`);
 
   // Drag pill upward into the secondary nav band (44..84px) & over .c-fixed-header--scroll
   const { cx, cy } = scrollInfo.pillStart;
