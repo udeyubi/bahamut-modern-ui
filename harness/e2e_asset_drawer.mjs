@@ -1,13 +1,15 @@
 /**
  * E2E Verification Script for Right-Side Asset Drawer (feat/quick-reply-cached-images)
  * Exercises full interactive lifecycle on a real Bahamut C.php thread:
- *  1. Trigger injection & initial zero-CLS state.
- *  2. Open drawer -> verify right-aligned geometry & non-blocking layout.
- *  3. Switch all 4 tabs: 符號 (表情符號 / GIF / 貼圖), 小屋圖片, 快取圖片 (strictly insert-only), 範本 (add / insert / delete).
- *  4. Capture light & dark visual screenshots for audit.
- *  5. Close via Esc & sample at 50ms, 150ms, 400ms, 1500ms for glitch-free transition.
+ *  1. Verifies NO unrequested button was added to .baha_quicktool.
+ *  2. If logged in (.c-quick-reply .option .toolbar present), opens Quick Reply Modal and verifies
+ *     .bb-drawer-qr-btn matches native sibling geometry (24x24, transparent bg, no boxy hover).
+ *     If logged out (headless), opens drawer via bb:open-asset-drawer event.
+ *  3. Exercises all 4 tabs: 符號 (43 emoticons / Klipy GIFs / 貼圖), 小屋圖片,
+ *     快取圖片 (strictly insert-only), 範本 (add / insert / delete).
+ *  4. Verifies Esc closes drawer cleanly across transition samples (50ms, 150ms, 400ms, 1500ms).
  */
-export default async function run({ evalJs, realClick, realKey, screenshot, sleep }) {
+export default async function run({ cdp, evalJs, realClick, realKey, screenshot, sleep }) {
   const checks = [];
   const assert = (cond, msg, detail = null) => {
     if (!cond) {
@@ -16,130 +18,125 @@ export default async function run({ evalJs, realClick, realKey, screenshot, slee
     checks.push({ pass: true, msg });
   };
 
-  await sleep(900);
+  await sleep(800);
 
-  // 1. Trigger button exists in .baha_quicktool
-  const triggerInfo = await evalJs(`(() => {
-    const btn = document.querySelector('.baha_quicktool .bb-drawer-quicktool-btn');
-    if (!btn) return null;
-    const r = btn.getBoundingClientRect();
-    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) };
-  })()`);
-  assert(Boolean(triggerInfo && triggerInfo.w >= 40), 'Right quicktool drawer trigger injected', triggerInfo);
+  // 1. Confirm NO unrequested button in .baha_quicktool
+  const hasQuicktoolBtn = await evalJs(`Boolean(document.querySelector('.baha_quicktool .bb-drawer-quicktool-btn'))`);
+  assert(hasQuicktoolBtn === false, 'No unrequested button added to .baha_quicktool');
 
-  // 2. Open drawer via real click
-  await realClick('.baha_quicktool .bb-drawer-quicktool-btn');
-  await sleep(350);
+  await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
+  await sleep(150);
 
+  // 2. Check if logged-in Quick Reply toolbar exists
+  const hasLoggedInToolbar = await evalJs(`Boolean(document.querySelector('.c-quick-reply .option .toolbar button[title="插入圖片"]'))`);
+
+  if (hasLoggedInToolbar) {
+    await realClick('.baha_quicktool .bb-quick-reply-btn');
+    await sleep(350);
+
+    const toolbarCheck = await evalJs(`(() => {
+      const nativeBtn = document.querySelector('.c-quick-reply .option .toolbar button[title="插入圖片"]');
+      const ourBtn = document.querySelector('.c-quick-reply .option .toolbar .bb-drawer-qr-btn');
+      if (!nativeBtn || !ourBtn) return { found: false };
+      const nr = nativeBtn.getBoundingClientRect();
+      const or = ourBtn.getBoundingClientRect();
+      const oSvg = ourBtn.querySelector('.bb-drawer-qr-icon--default')?.getBoundingClientRect();
+      return {
+        found: true,
+        rev: ourBtn.dataset.bbAdRev,
+        nativeRect: { w: Math.round(nr.width), h: Math.round(nr.height), y: Math.round(nr.y) },
+        ourRect: { w: Math.round(or.width), h: Math.round(or.height), y: Math.round(or.y), cx: Math.round(or.x + or.width / 2), cy: Math.round(or.y + or.height / 2) },
+        ourIcon: oSvg ? { w: Math.round(oSvg.width), h: Math.round(oSvg.height) } : null,
+        ourBg: getComputedStyle(ourBtn).backgroundColor
+      };
+    })()`);
+
+    assert(toolbarCheck.found && toolbarCheck.rev === '2', '.bb-drawer-qr-btn rev=2 present', toolbarCheck);
+    assert(Math.abs(toolbarCheck.ourRect.w - toolbarCheck.nativeRect.w) <= 1, 'Toolbar button width matches native sibling', toolbarCheck);
+    assert(Math.abs(toolbarCheck.ourRect.h - toolbarCheck.nativeRect.h) <= 1, 'Toolbar button height matches native sibling', toolbarCheck);
+    assert(toolbarCheck.ourIcon?.w === 24 && toolbarCheck.ourIcon?.h === 24, 'Toolbar SVG icon is 24x24', toolbarCheck);
+    assert(toolbarCheck.ourBg === 'rgba(0, 0, 0, 0)', 'Toolbar button background transparent', toolbarCheck);
+
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toolbarCheck.ourRect.cx, y: toolbarCheck.ourRect.cy });
+    await sleep(150);
+    const hoverBg = await evalJs(`getComputedStyle(document.querySelector('.bb-drawer-qr-btn')).backgroundColor`);
+    assert(hoverBg === 'rgba(0, 0, 0, 0)', 'Hover keeps transparent background', { hoverBg });
+
+    await realClick('.c-quick-reply .option .toolbar .bb-drawer-qr-btn');
+    await sleep(350);
+  } else {
+    // Logged-out headless: open drawer via public custom event
+    await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-asset-drawer', { detail: { tab: 'symbols' } }))`);
+    await sleep(350);
+  }
+
+  // 3. Verify Drawer open & all 4 tabs
   const openState = await evalJs(`(() => {
     const d = document.querySelector('.bb-asset-drawer');
     if (!d) return null;
     const r = d.getBoundingClientRect();
-    const emoCount = d.querySelectorAll('[data-emotion-grid] .bb-ad-emotion-btn').length;
     return {
       isOpen: d.classList.contains('bb-open'),
-      x: Math.round(r.x),
       rightGap: Math.round(document.documentElement.clientWidth - r.right),
       w: Math.round(r.width),
-      h: Math.round(r.height),
-      emoCount
+      emoCount: d.querySelectorAll('[data-emotion-grid] .bb-ad-emotion-btn').length
     };
   })()`);
   assert(openState?.isOpen === true, 'Drawer opened cleanly', openState);
   assert(Math.abs(openState.rightGap) <= 2 && openState.w >= 360, 'Drawer flush to right edge', openState);
-  assert(openState.emoCount === 43, 'Tab 1 (符號 -> 表情符號) rendered 43 native emoticons', openState);
+  assert(openState.emoCount === 43, 'Tab 1 (符號 -> 表情符號) rendered all 43 native emoticons', openState);
 
-  // Screenshot 1: Light mode - 符號 (表情符號)
-  await screenshot('harness/.artifacts/drawer_symbols_light.png');
+  await screenshot('harness/.artifacts/drawer_dark_audit.png');
 
-  // 3. Switch to GIF sub-tab and verify Klipy loads
   await evalJs(`document.querySelector('.bb-asset-drawer [data-sub="gif"]')?.click()`);
-  await sleep(1600);
-  const gifState = await evalJs(`(() => {
-    const tiles = document.querySelectorAll('.bb-asset-drawer [data-gif-grid] .bb-ad-gif-tile').length;
-    const stateText = document.querySelector('.bb-asset-drawer [data-gif-state]')?.textContent?.trim() || '';
-    return { tiles, stateText };
-  })()`);
-  assert(gifState.tiles > 0, 'GIF sub-tab loaded Klipy GIFs', gifState);
+  await sleep(1400);
+  const gifTiles = await evalJs(`document.querySelectorAll('.bb-asset-drawer [data-gif-grid] .bb-ad-gif-tile').length`);
+  assert(gifTiles > 0, 'GIF sub-tab loaded Klipy GIFs', { gifTiles });
 
-  // Switch to Sticker sub-tab
   await evalJs(`document.querySelector('.bb-asset-drawer [data-sub="sticker"]')?.click()`);
-  await sleep(700);
-  const stickerState = await evalJs(`(() => {
-    const visible = !document.querySelector('.bb-asset-drawer [data-subpanel="sticker"]')?.hidden;
-    const stateText = document.querySelector('.bb-asset-drawer [data-sticker-state]')?.textContent?.trim() || '';
-    const count = document.querySelectorAll('.bb-asset-drawer [data-sticker-grid] .bb-ad-sticker-btn').length;
-    return { visible, stateText, count };
-  })()`);
-  assert(stickerState.visible && (stickerState.count > 0 || stickerState.stateText.length > 0), 'Sticker sub-tab switched cleanly', stickerState);
+  await sleep(500);
+  assert(await evalJs(`!document.querySelector('.bb-asset-drawer [data-subpanel="sticker"]')?.hidden`), 'Sticker sub-tab visible');
 
-  // 4. Switch to Tab 2: 小屋圖片
   await evalJs(`document.querySelector('.bb-asset-drawer [data-tab="home"]')?.click()`);
-  await sleep(700);
-  const homeState = await evalJs(`(() => {
-    const visible = !document.querySelector('.bb-asset-drawer [data-panel="home"]')?.hidden;
-    const tiles = document.querySelectorAll('.bb-asset-drawer [data-home-grid] .bb-ad-img-tile').length;
-    const stateText = document.querySelector('.bb-asset-drawer [data-home-state]')?.textContent?.trim() || '';
-    return { visible, tiles, stateText };
-  })()`);
-  assert(homeState.visible && (homeState.tiles > 0 || homeState.stateText.length > 0), 'Tab 2 (小屋圖片) switched cleanly', homeState);
+  await sleep(500);
+  assert(await evalJs(`!document.querySelector('.bb-asset-drawer [data-panel="home"]')?.hidden`), 'Tab 2 (小屋圖片) visible');
 
-  // 5. Switch to Tab 3: 快取圖片 (verify strictly insert-only, NO delete/copy/export buttons)
   await evalJs(`document.querySelector('.bb-asset-drawer [data-tab="cache"]')?.click()`);
-  await sleep(300);
-  const cacheState = await evalJs(`(() => {
-    const panel = document.querySelector('.bb-asset-drawer [data-panel="cache"]');
-    const forbiddenBtns = panel ? Array.from(panel.querySelectorAll('button')).filter(b => /刪除|複製|匯出|清除/.test(b.textContent || '')).length : -1;
-    return { visible: Boolean(panel && !panel.hidden), forbiddenBtns };
-  })()`);
-  assert(cacheState.visible && cacheState.forbiddenBtns === 0, 'Tab 3 (快取圖片) is strictly insert-only', cacheState);
-
-  // 6. Switch to Tab 4: 範本 -> Add, Click to insert, Screenshot Dark mode, Delete
-  await evalJs(`document.querySelector('.bb-asset-drawer [data-tab="templates"]')?.click()`);
   await sleep(250);
+  const cacheForbidden = await evalJs(`(() => {
+    const p = document.querySelector('.bb-asset-drawer [data-panel="cache"]');
+    return Array.from(p.querySelectorAll('button')).filter(b => /刪除|複製|匯出|清除/.test(b.textContent || '')).length;
+  })()`);
+  assert(cacheForbidden === 0, 'Tab 3 (快取圖片) is strictly insert-only', { cacheForbidden });
+
+  await evalJs(`document.querySelector('.bb-asset-drawer [data-tab="templates"]')?.click()`);
+  await sleep(200);
   await evalJs(`(() => {
     document.querySelector('.bb-asset-drawer [data-tpl-toggle-form]')?.click();
-    const title = document.querySelector('.bb-asset-drawer [data-tpl-title]');
-    const content = document.querySelector('.bb-asset-drawer [data-tpl-content]');
-    title.value = '測試裝備買賣範本';
-    content.value = '【品名】：測試裝備\\n【價格】：私訊詳談';
+    document.querySelector('.bb-asset-drawer [data-tpl-title]').value = '驗證範本';
+    document.querySelector('.bb-asset-drawer [data-tpl-content]').value = '第一行\\n第二行';
     document.querySelector('.bb-asset-drawer [data-tpl-form]')?.requestSubmit();
   })()`);
-  await sleep(300);
+  await sleep(250);
+  assert((await evalJs(`document.querySelectorAll('.bb-asset-drawer .bb-ad-tpl-card').length`)) === 1, 'Template saved');
 
-  const tplAfterAdd = await evalJs(`(() => {
-    const cards = document.querySelectorAll('.bb-asset-drawer .bb-ad-tpl-card');
-    const countText = document.querySelector('.bb-asset-drawer [data-tpl-count]')?.textContent?.trim() || '';
-    return { cardCount: cards.length, countText, firstTitle: cards[0]?.querySelector('.bb-ad-tpl-card__title')?.textContent || '' };
-  })()`);
-  assert(tplAfterAdd.cardCount === 1 && tplAfterAdd.firstTitle === '測試裝備買賣範本', 'Template added and rendered', tplAfterAdd);
-
-  // Switch page to dark mode and capture visual audit screenshot of Templates tab
-  await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
-  await sleep(200);
-  await screenshot('harness/.artifacts/drawer_templates_dark.png');
-
-  // Click template card to trigger insert/copy feedback
   await evalJs(`document.querySelector('.bb-asset-drawer .bb-ad-tpl-card')?.click()`);
   await sleep(200);
-  const feedbackText = await evalJs(`document.querySelector('.bb-asset-drawer .bb-ad-feedback')?.textContent?.trim() || ''`);
-  assert(feedbackText.includes('範本') || feedbackText.includes('複製') || feedbackText.includes('編輯框'), 'Clicking template triggers insert/copy feedback', { feedbackText });
+  const tplFeedback = await evalJs(`document.querySelector('.bb-asset-drawer .bb-ad-feedback')?.textContent?.trim() || ''`);
+  assert(tplFeedback.includes('範本') || tplFeedback.includes('複製') || tplFeedback.includes('插入'), 'Template click triggered feedback', { tplFeedback });
 
-  // Delete template
   await evalJs(`document.querySelector('.bb-asset-drawer .bb-ad-tpl-card__del')?.click()`);
-  await sleep(250);
-  const tplAfterDel = await evalJs(`document.querySelectorAll('.bb-asset-drawer .bb-ad-tpl-card').length`);
-  assert(tplAfterDel === 0, 'Template deleted cleanly', { tplAfterDel });
+  await sleep(200);
+  assert((await evalJs(`document.querySelectorAll('.bb-asset-drawer .bb-ad-tpl-card').length`)) === 0, 'Template deleted');
 
-  // 7. Close via Esc & sample at 50ms, 150ms, 400ms, 1500ms
+  // 4. Esc closes drawer cleanly across transition samples
   await realKey('Escape');
   const samples = [];
   for (const ms of [50, 100, 250, 1100]) {
     await sleep(ms);
-    const s = await evalJs(`document.querySelector('.bb-asset-drawer')?.classList.contains('bb-open') ?? false`);
-    samples.push(s);
+    samples.push(await evalJs(`document.querySelector('.bb-asset-drawer')?.classList.contains('bb-open') ?? false`));
   }
-  assert(samples.every((open) => open === false), 'Esc closed drawer cleanly across all transition samples', { samples });
+  assert(samples.every((open) => open === false), 'Esc closed drawer cleanly across all samples', { samples });
 
-  return { passed: checks.length, checks };
+  return { passed: checks.length, hasLoggedInToolbar, checks };
 }

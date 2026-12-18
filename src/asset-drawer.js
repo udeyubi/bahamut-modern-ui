@@ -17,6 +17,21 @@
   const DRAWER_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="M8 9h3"/><path d="M8 13h3"/><path d="M8 17h2"/></svg>';
 
+  // Matches native Bahamut 36x36 toolbar SVGs (comment_image.svg / comment_image_active.svg):
+  //   Outer rect x=2..34, y=4.4..31.6, corner radius 2.1, stroke thickness 1.2
+  const TOOLBAR_ICON_DEFAULT =
+    '<svg class="bb-drawer-qr-icon--default" viewBox="0 0 36 36" aria-hidden="true">' +
+    '<path fill="#91969D" d="M31.9,4.4H4.1C2.9,4.4,2,5.3,2,6.5v23c0,1.1,1,2.1,2.1,2.1h27.8c1.2,0,2.1-0.9,2.1-2V6.5C34,5.4,33,4.4,31.9,4.4z M21.4,30.4H4.1c-0.5,0-0.9-0.4-0.9-0.9v-23c0-0.5,0.4-0.9,0.9-0.9h17.3V30.4z M32.8,29.5c0,0.5-0.4,0.9-0.9,0.9h-9.3V5.6h9.3c0.5,0,0.9,0.4,0.9,0.9V29.5z"/>' +
+    '<path fill="#91969D" d="M8.4,12.2h8.2c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,12.2,8.4,12.2z"/>' +
+    '<path fill="#91969D" d="M8.4,18.6h8.2c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,18.6,8.4,18.6z"/>' +
+    '<path fill="#91969D" d="M8.4,25h5.8c0.3,0,0.6-0.3,0.6-0.6s-0.3-0.6-0.6-0.6H8.4c-0.3,0-0.6,0.3-0.6,0.6S8.1,25,8.4,25z"/>' +
+    '</svg>';
+
+  const TOOLBAR_ICON_ACTIVE =
+    '<svg class="bb-drawer-qr-icon--active" viewBox="0 0 36 36" aria-hidden="true">' +
+    '<path fill="#11AAC1" fill-rule="evenodd" d="M31.9,4.4H4.1C2.9,4.4,2,5.3,2,6.5v23c0,1.2,0.9,2.1,2.1,2.1h27.8c1.2,0,2.1-0.9,2.1-2V6.5C34,5.3,33.1,4.4,31.9,4.4z M14.2,25H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h5.8c0.4,0,0.7,0.3,0.7,0.7S14.6,25,14.2,25z M16.6,18.7H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h8.2c0.4,0,0.7,0.3,0.7,0.7S17,18.7,16.6,18.7z M16.6,12.3H8.4c-0.4,0-0.7-0.3-0.7-0.7s0.3-0.7,0.7-0.7h8.2c0.4,0,0.7,0.3,0.7,0.7S17,12.3,16.6,12.3z M23.2,29.8h-1.4V6.2h1.4V29.8z"/>' +
+    '</svg>';
+
   const historyStore = CORE?.createHistoryStore ? CORE.createHistoryStore() : null;
 
   let drawerEl = null;
@@ -984,7 +999,7 @@
   }
 
   function syncTriggerActiveState() {
-    document.querySelectorAll('.bb-drawer-qr-btn, .bb-drawer-quicktool-btn').forEach((btn) => {
+    document.querySelectorAll('.bb-drawer-qr-btn').forEach((btn) => {
       btn.classList.toggle('is-active', isOpen);
     });
   }
@@ -1016,16 +1031,17 @@
     else openDrawer(opts);
   }
 
-  // ---------- Inject Triggers (Quick Reply toolbar + Right .baha_quicktool) ----------
+  // ---------- Inject Trigger inside Quick Reply .option .toolbar ----------
   function injectQuickReplyTrigger() {
     const toolbar = document.querySelector('.c-quick-reply .c-editor__input .option .toolbar');
     if (!toolbar || toolbar.querySelector('.bb-drawer-qr-btn')) return;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'toolbarBtn bb-drawer-qr-btn';
+    btn.dataset.bbAdRev = '2';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
-    btn.innerHTML = DRAWER_ICON;
+    btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1035,41 +1051,8 @@
     toolbar.appendChild(btn);
   }
 
-  function injectQuickToolTrigger() {
-    const quickTool = document.querySelector('.baha_quicktool');
-    if (!quickTool || quickTool.querySelector('.bb-drawer-quicktool-btn')) return;
-    const btn = document.createElement('div');
-    btn.className = 'quicktool iconbtn bb-drawer-quicktool-btn';
-    btn.setAttribute('role', 'button');
-    btn.setAttribute('tabindex', '0');
-    btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
-    btn.innerHTML = `${DRAWER_ICON}<span class="bb-btn-label">素材</span>`;
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      toggleDrawer();
-    });
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggleDrawer();
-      }
-    });
-    const anchor =
-      quickTool.querySelector('.bb-quick-reply-btn') ||
-      quickTool.querySelector('.quicktool.jumpfloor');
-    if (anchor && anchor.classList.contains('bb-quick-reply-btn')) {
-      anchor.insertAdjacentElement('afterend', btn);
-    } else if (anchor) {
-      quickTool.insertBefore(btn, anchor);
-    } else {
-      quickTool.appendChild(btn);
-    }
-  }
-
   function initTriggers() {
     injectQuickReplyTrigger();
-    injectQuickToolTrigger();
   }
 
   // ---------- Global Listeners ----------
