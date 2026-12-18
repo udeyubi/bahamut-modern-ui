@@ -444,28 +444,36 @@ html[data-theme="dark"] .bb-ad-gif-tile:hover {
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
   flex-shrink: 0;
   scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
 }
 
 html[data-theme="dark"] .bb-ad-pack-strip {
   border-bottom-color: rgba(255, 255, 255, 0.06);
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
-.bb-ad-pack-btn {
+.bb-ad-pack-btn,
+.bb-ad-pack-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   padding: 4px;
   border: 1.5px solid transparent;
   border-radius: 9px;
   background: #ffffff;
-  color: #52525b;
-  font-size: 11px;
-  font-weight: 700;
+  color: #71717a;
+  text-decoration: none !important;
   cursor: pointer;
   flex-shrink: 0;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.bb-ad-pack-btn:hover,
+.bb-ad-pack-link:hover {
+  color: #117e96;
+  border-color: rgba(17, 126, 150, 0.35);
 }
 
 .bb-ad-pack-btn.is-active {
@@ -474,9 +482,16 @@ html[data-theme="dark"] .bb-ad-pack-strip {
   color: #117e96;
 }
 
-html[data-theme="dark"] .bb-ad-pack-btn {
+html[data-theme="dark"] .bb-ad-pack-btn,
+html[data-theme="dark"] .bb-ad-pack-link {
   background: #232327;
   color: #a1a1aa;
+}
+
+html[data-theme="dark"] .bb-ad-pack-btn:hover,
+html[data-theme="dark"] .bb-ad-pack-link:hover {
+  color: #32b8c6;
+  border-color: rgba(50, 184, 198, 0.38);
 }
 
 html[data-theme="dark"] .bb-ad-pack-btn.is-active {
@@ -485,9 +500,16 @@ html[data-theme="dark"] .bb-ad-pack-btn.is-active {
   color: #32b8c6;
 }
 
+.bb-ad-pack-btn svg,
+.bb-ad-pack-link svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
 .bb-ad-pack-btn img {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   object-fit: contain;
   display: block;
 }
@@ -891,30 +913,17 @@ html[data-theme="dark"] .bb-ad-feedback {
 }
 
 /* ---------- Trigger Button inside Quick Reply .option .toolbar ----------
- * Matches native Bahamut 24x24 icon buttons (comment_image.svg / comment_quote.svg):
- *   Rest:   thin 36x36 outline (#91969D) + dark-mode native drop-shadow
- *   Hover / Active: solid filled #11AAC1, NO rectangular background box
+ * Inherits Bahamut's native `.c-editor__input .option .toolbar button` layout & hover white glow.
+ * Only swaps default (#91969D) <-> active (#11AAC1) 24x24 SVGs with zero layout overrides.
  */
 .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: middle;
-  width: 33.6px;
-  height: 37.6px;
-  padding: 4px;
-  margin: 0;
-  border: 0.8px solid transparent;
-  border-radius: 4px;
-  background: transparent !important;
-  box-shadow: none !important;
   cursor: pointer;
 }
 
 .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn svg {
   width: 24px;
   height: 24px;
-  display: block;
+  vertical-align: middle;
   pointer-events: none;
 }
 
@@ -929,14 +938,50 @@ html[data-theme="dark"] .bb-ad-feedback {
 
 .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn:hover .bb-drawer-qr-icon--active,
 .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn.is-active .bb-drawer-qr-icon--active {
-  display: block;
+  display: inline-block;
 }
 
 html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn .bb-drawer-qr-icon--default {
   filter: drop-shadow(rgba(51, 204, 204, 0.6) 0px 0px 1px);
 }
 
-html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn:hover .bb-drawer-qr-icon--active,
-html[data-theme="dark"] .c-quick-reply .c-editor__input .option .toolbar .bb-drawer-qr-btn.is-active .bb-drawer-qr-icon--active {
-  filter: drop-shadow(rgba(51, 204, 204, 0.45) 0px 0px 4px);
+/* ---------- Trigger Button inside Comment Box .comment_icon ----------
+ * Matches native 24x24 comment_icon links (emoji & image) with 5px right gap.
+ */
+.reply-input .comment_icon .bb-drawer-comment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 5px;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.reply-input .comment_icon .bb-drawer-comment-btn svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+  pointer-events: none;
+}
+
+.reply-input .comment_icon .bb-drawer-comment-btn .bb-drawer-qr-icon--active {
+  display: none;
+}
+
+.reply-input .comment_icon .bb-drawer-comment-btn:hover .bb-drawer-qr-icon--default,
+.reply-input .comment_icon .bb-drawer-comment-btn.is-active .bb-drawer-qr-icon--default {
+  display: none;
+}
+
+.reply-input .comment_icon .bb-drawer-comment-btn:hover .bb-drawer-qr-icon--active,
+.reply-input .comment_icon .bb-drawer-comment-btn.is-active .bb-drawer-qr-icon--active {
+  display: block;
+}
+
+/* Expand right padding slightly when char counter ring is visible alongside 3 icons */
+.reply-input:has(.bb-drawer-comment-btn):has(.bb-comment-ring.is-visible) {
+  padding-right: 124px;
 }

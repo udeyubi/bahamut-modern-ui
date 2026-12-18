@@ -17,6 +17,15 @@
   const DRAWER_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="M8 9h3"/><path d="M8 13h3"/><path d="M8 17h2"/></svg>';
 
+  const STORE_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg>';
+
+  const SETTINGS_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+
+  const RECENT_CLOCK_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+
   // Matches native Bahamut 36x36 toolbar SVGs (comment_image.svg / comment_image_active.svg):
   //   Outer rect x=2..34, y=4.4..31.6, corner radius 2.1, stroke thickness 1.2
   const TOOLBAR_ICON_DEFAULT =
@@ -697,12 +706,35 @@
       }
 
       strip.innerHTML = '';
+
+      // Native leading actions: 商店, 設定, 最近使用 (clock icon)
+      const storeLink = document.createElement('a');
+      storeLink.className = 'bb-ad-pack-link';
+      storeLink.href = 'https://home.gamer.com.tw/sticker_store.php';
+      storeLink.target = '_blank';
+      storeLink.rel = 'noopener noreferrer';
+      storeLink.title = '貼圖商店';
+      storeLink.setAttribute('aria-label', '貼圖商店');
+      storeLink.innerHTML = STORE_ICON;
+      strip.appendChild(storeLink);
+
+      const settingsLink = document.createElement('a');
+      settingsLink.className = 'bb-ad-pack-link';
+      settingsLink.href = 'https://home.gamer.com.tw/setting/sticker_reorder.php';
+      settingsLink.target = '_blank';
+      settingsLink.rel = 'noopener noreferrer';
+      settingsLink.title = '貼圖設定與排序';
+      settingsLink.setAttribute('aria-label', '貼圖設定與排序');
+      settingsLink.innerHTML = SETTINGS_ICON;
+      strip.appendChild(settingsLink);
+
       const recentBtn = document.createElement('button');
       recentBtn.type = 'button';
       recentBtn.className = 'bb-ad-pack-btn';
       recentBtn.dataset.packId = 'recent';
       recentBtn.title = '最近使用';
-      recentBtn.textContent = '最近';
+      recentBtn.setAttribute('aria-label', '最近使用');
+      recentBtn.innerHTML = RECENT_CLOCK_ICON;
       recentBtn.addEventListener('click', () => {
         selectedPackId = 'recent';
         renderSelectedStickerPack();
@@ -998,16 +1030,19 @@
     }
   }
 
+  let activeTriggerEl = null;
+
   function syncTriggerActiveState() {
-    document.querySelectorAll('.bb-drawer-qr-btn').forEach((btn) => {
-      btn.classList.toggle('is-active', isOpen);
+    document.querySelectorAll('.bb-drawer-qr-btn, .bb-drawer-comment-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', Boolean(isOpen && btn === activeTriggerEl));
     });
   }
 
-  function openDrawer({ tab = null } = {}) {
+  function openDrawer({ tab = null, triggerEl = null } = {}) {
     const el = ensureDrawer();
     if (!el) return;
     isOpen = true;
+    activeTriggerEl = triggerEl || activeTriggerEl;
     updateTargetPill();
     switchTab(tab || activeTab);
     requestAnimationFrame(() => {
@@ -1020,6 +1055,7 @@
 
   function closeDrawer() {
     isOpen = false;
+    activeTriggerEl = null;
     if (drawerEl) {
       drawerEl.classList.remove('bb-open');
     }
@@ -1027,8 +1063,11 @@
   }
 
   function toggleDrawer(opts = {}) {
-    if (isOpen) closeDrawer();
-    else openDrawer(opts);
+    if (isOpen && (!opts.triggerEl || opts.triggerEl === activeTriggerEl)) {
+      closeDrawer();
+    } else {
+      openDrawer(opts);
+    }
   }
 
   // ---------- Inject Trigger inside Quick Reply .option .toolbar ----------
@@ -1038,7 +1077,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'toolbarBtn bb-drawer-qr-btn';
-    btn.dataset.bbAdRev = '2';
+    btn.dataset.bbAdRev = '3';
     btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
     btn.setAttribute('aria-label', '開啟素材抽屜');
     btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
@@ -1046,14 +1085,135 @@
       e.preventDefault();
       e.stopPropagation();
       lastTarget = { kind: 'rte' };
-      toggleDrawer();
+      toggleDrawer({ triggerEl: btn });
     });
     toolbar.appendChild(btn);
   }
 
+  // ---------- Inject Trigger inside Comment Box .comment_icon ----------
+  function injectCommentTriggerIn(commentIcon) {
+    if (!commentIcon || commentIcon.querySelector('.bb-drawer-comment-btn')) return;
+    const replyInput = commentIcon.closest('.reply-input');
+    const textarea = replyInput?.querySelector('textarea.content-edit');
+    if (!textarea) return;
+
+    const btn = document.createElement('a');
+    btn.href = 'javascript:;';
+    btn.className = 'bb-drawer-comment-btn';
+    btn.dataset.bbAdRev = '3';
+    btn.title = '素材抽屜（符號／小屋圖片／快取圖片／範本）';
+    btn.setAttribute('aria-label', '開啟素材抽屜');
+    btn.innerHTML = TOOLBAR_ICON_DEFAULT + TOOLBAR_ICON_ACTIVE;
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      lastTarget = { kind: 'textarea', el: textarea };
+      toggleDrawer({ triggerEl: btn });
+    });
+
+    // Place directly to the left of the native emoji icon (keeping .bb-comment-ring to our left)
+    const nativeEmoji = commentIcon.querySelector('a.gif_box, a');
+    if (nativeEmoji) {
+      commentIcon.insertBefore(btn, nativeEmoji);
+    } else {
+      commentIcon.appendChild(btn);
+    }
+  }
+
+  function injectAllCommentTriggers(root = document) {
+    root.querySelectorAll('.reply-input .comment_icon').forEach(injectCommentTriggerIn);
+  }
+
   function initTriggers() {
     injectQuickReplyTrigger();
+    injectAllCommentTriggers(document);
   }
+
+  // ---------- Auto-Close Lifecycle Observers ----------
+  function observeModalClosures() {
+    const replyModal = document.querySelector('section.c-section.bb-reply-modal, section.c-section:has(> .c-quick-reply)');
+    if (replyModal && !replyModal._bbDrawerCloseObserved) {
+      replyModal._bbDrawerCloseObserved = true;
+      const mo = new MutationObserver(() => {
+        if (isOpen && !replyModal.classList.contains('bb-open') && lastTarget?.kind === 'rte') {
+          closeDrawer();
+        }
+      });
+      mo.observe(replyModal, { attributes: true, attributeFilter: ['class'] });
+    }
+  }
+
+  function observeDynamicDom() {
+    if (!document.body || document.body._bbDrawerDomObserved) return;
+    document.body._bbDrawerDomObserved = true;
+
+    const bodyMo = new MutationObserver((mutations) => {
+      let needScanComments = false;
+      for (const m of mutations) {
+        if (m.type === 'childList') {
+          for (const node of m.addedNodes) {
+            if (node instanceof Element) {
+              if (node.matches('.comment_icon') || node.querySelector?.('.comment_icon')) {
+                needScanComments = true;
+              }
+              if (node.matches('.bb-notice-dialog-backdrop') && !node._bbDrawerBackdropObserved) {
+                node._bbDrawerBackdropObserved = true;
+                const bdMo = new MutationObserver(() => {
+                  if (isOpen && !node.classList.contains('bb-open')) {
+                    const targetInDialog =
+                      lastTarget?.kind === 'textarea' &&
+                      (!lastTarget.el.isConnected || lastTarget.el.closest('.bb-notice-dialog-backdrop') === node);
+                    if (targetInDialog) closeDrawer();
+                  }
+                });
+                bdMo.observe(node, { attributes: true, attributeFilter: ['class'] });
+              }
+            }
+          }
+          for (const node of m.removedNodes) {
+            if (node instanceof Element && isOpen) {
+              if (
+                node.matches('.bb-notice-dialog-backdrop') ||
+                (lastTarget?.kind === 'textarea' && !lastTarget.el.isConnected)
+              ) {
+                closeDrawer();
+              }
+            }
+          }
+        }
+      }
+      if (needScanComments) {
+        injectAllCommentTriggers(document);
+      }
+    });
+    bodyMo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  // Click outside drawer & outside Quick Reply / Comment editors -> auto-close drawer
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      if (!isOpen) return;
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      if (
+        t.closest('.bb-asset-drawer') ||
+        t.closest('.c-quick-reply') ||
+        t.closest('.c-reply__editor') ||
+        t.closest('.reply-input') ||
+        t.closest('.bb-drawer-qr-btn') ||
+        t.closest('.bb-drawer-comment-btn')
+      ) {
+        // If user clicked the Quick Reply modal close button (✕), close drawer too!
+        if (t.closest('.bb-modal-close')) {
+          closeDrawer();
+        }
+        return;
+      }
+      closeDrawer();
+    },
+    true
+  );
 
   // ---------- Global Listeners ----------
   document.addEventListener(
@@ -1119,18 +1279,22 @@
     });
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      initTriggers();
-      bindEditorFocus();
-    });
-  } else {
+  function boot() {
     initTriggers();
     bindEditorFocus();
+    observeModalClosures();
+    observeDynamicDom();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
   }
   // Re-check hidden quick-reply toolbar & iframe focus without touching visible .baha_quicktool after first paint
   setTimeout(() => {
     injectQuickReplyTrigger();
     bindEditorFocus();
+    observeModalClosures();
   }, 500);
 })();
