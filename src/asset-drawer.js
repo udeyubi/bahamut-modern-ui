@@ -781,13 +781,18 @@
 
     document.body.appendChild(backdrop);
     renameBackdropEl = backdrop;
-    requestAnimationFrame(() => {
-      if (renameBackdropEl === backdrop) {
-        backdrop.classList.add('bb-open');
+    // Force layout flush so visibility: visible is computed before calling focus()
+    void backdrop.offsetWidth;
+    backdrop.classList.add('bb-open');
+    void backdrop.offsetWidth;
+    input.focus();
+    input.select();
+    setTimeout(() => {
+      if (renameBackdropEl === backdrop && document.activeElement !== input) {
         input.focus();
         input.select();
       }
-    });
+    }, 50);
   }
 
   function closeStickerRename() {

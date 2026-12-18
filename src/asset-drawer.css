@@ -47,7 +47,8 @@ html[data-theme="dark"] .bb-asset-drawer {
   box-sizing: border-box;
 }
 
-.bb-asset-drawer [hidden] {
+.bb-asset-drawer [hidden],
+.bb-ad-rename-backdrop [hidden] {
   display: none !important;
 }
 
