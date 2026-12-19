@@ -138,5 +138,116 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
   }
   assert(samples.every((open) => open === false), 'Esc closed drawer cleanly across all samples', { samples });
 
+  // 5. Verify tab & symbol sub-tab (表情符號 / GIF / 貼圖) persistence across close/reopen AND Page.reload
+  const reloadAndWait = async () => {
+    const loaded = new Promise((resolve) => {
+      cdp.on('Page.loadEventFired', () => resolve());
+    });
+    await cdp.send('Page.reload', {});
+    await Promise.race([loaded, sleep(10000)]);
+    await sleep(700);
+  };
+
+  const getActiveTabState = async () => evalJs(`(() => {
+    const d = document.querySelector('.bb-asset-drawer');
+    if (!d) return null;
+    const activeMain = d.querySelector('.bb-ad-tab.is-active')?.dataset?.tab || null;
+    const activeSub = d.querySelector('.bb-ad-subtab.is-active')?.dataset?.sub || null;
+    const visibleMain = Array.from(d.querySelectorAll('[data-panel]')).find(p => !p.hidden)?.dataset?.panel || null;
+    const visibleSub = Array.from(d.querySelectorAll('[data-subpanel]')).find(p => !p.hidden)?.dataset?.subpanel || null;
+    return {
+      isOpen: d.classList.contains('bb-open'),
+      activeMain,
+      activeSub,
+      visibleMain,
+      visibleSub
+    };
+  })()`);
+
+  // 5a. Select 符號 -> 貼圖, reload page, reopen without explicit tab -> must restore 符號 -> 貼圖
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-asset-drawer'))`);
+  await sleep(250);
+  await evalJs(`document.querySelector('.bb-asset-drawer [data-tab="symbols"]')?.click()`);
+  await sleep(150);
+  await evalJs(`document.querySelector('.bb-asset-drawer [data-sub="sticker"]')?.click()`);
+  await sleep(300);
+
+  await reloadAndWait();
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-asset-drawer'))`);
+  await sleep(400);
+  const afterStickerReload = await getActiveTabState();
+  assert(
+    afterStickerReload?.isOpen &&
+      afterStickerReload.activeMain === 'symbols' &&
+      afterStickerReload.visibleMain === 'symbols' &&
+      afterStickerReload.activeSub === 'sticker' &&
+      afterStickerReload.visibleSub === 'sticker',
+    'Remembered 符號 -> 貼圖 across full page reload',
+    afterStickerReload
+  );
+  await screenshot('harness/.artifacts/drawer_remember_sticker.png');
+
+  // 5b. Switch to GIF, reload page, reopen -> must restore 符號 -> GIF
+  await evalJs(`document.querySelector('.bb-asset-drawer [data-sub="gif"]')?.click()`);
+  await sleep(300);
+  await reloadAndWait();
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-asset-drawer'))`);
+  await sleep(400);
+  const afterGifReload = await getActiveTabState();
+  assert(
+    afterGifReload?.isOpen &&
+      afterGifReload.activeMain === 'symbols' &&
+      afterGifReload.visibleMain === 'symbols' &&
+      afterGifReload.activeSub === 'gif' &&
+      afterGifReload.visibleSub === 'gif',
+    'Remembered 符號 -> GIF across full page reload',
+    afterGifReload
+  );
+
+  // 5c. Switch main tab to 快取圖片, reload page, reopen -> restores 快取圖片; then clicking 符號 still restores GIF
+  await evalJs(`document.querySelector('.bb-asset-drawer [data-tab="cache"]')?.click()`);
+  await sleep(250);
+  await reloadAndWait();
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-asset-drawer'))`);
+  await sleep(350);
+  const afterCacheReload = await getActiveTabState();
+  assert(
+    afterCacheReload?.isOpen &&
+      afterCacheReload.activeMain === 'cache' &&
+      afterCacheReload.visibleMain === 'cache',
+    'Remembered main tab 快取圖片 across full page reload',
+    afterCacheReload
+  );
+
+  await evalJs(`document.querySelector('.bb-asset-drawer [data-tab="symbols"]')?.click()`);
+  await sleep(250);
+  const backToSymbols = await getActiveTabState();
+  assert(
+    backToSymbols?.activeMain === 'symbols' &&
+      backToSymbols.activeSub === 'gif' &&
+      backToSymbols.visibleSub === 'gif',
+    'Returning to 符號 preserves remembered GIF sub-tab instead of resetting to 表情符號',
+    backToSymbols
+  );
+
+  // 5d. Switch to 表情符號, reload page, reopen -> must restore 符號 -> 表情符號
+  await evalJs(`document.querySelector('.bb-asset-drawer [data-sub="emoticon"]')?.click()`);
+  await sleep(250);
+  await reloadAndWait();
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-asset-drawer'))`);
+  await sleep(350);
+  const afterEmoReload = await getActiveTabState();
+  assert(
+    afterEmoReload?.isOpen &&
+      afterEmoReload.activeMain === 'symbols' &&
+      afterEmoReload.activeSub === 'emoticon' &&
+      afterEmoReload.visibleSub === 'emoticon',
+    'Remembered 符號 -> 表情符號 across full page reload',
+    afterEmoReload
+  );
+
+  await realKey('Escape');
+  await sleep(250);
+
   return { passed: checks.length, hasLoggedInToolbar, checks };
 }

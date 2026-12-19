@@ -15,6 +15,9 @@
   const RECENT_STICKERS_KEY = 'hahamut_stickered';
   const EXTENDED_RECENT_KEY = 'bb_recent_stickers_v1';
   const STICKER_NAMES_KEY = 'bb_sticker_names_v1';
+  const TAB_STATE_KEY = 'bb_asset_drawer_tab_state_v1';
+  const VALID_TABS = new Set(['symbols', 'home', 'cache', 'templates']);
+  const VALID_SYMBOL_SUBS = new Set(['emoticon', 'gif', 'sticker']);
   const MAX_RECENT_STICKERS = 72;
   const EMOTION_COUNT = 43;
   const CACHE_PAGE_SIZE = 30;
@@ -61,11 +64,38 @@
 
   const historyStore = CORE?.createHistoryStore ? CORE.createHistoryStore() : null;
 
+  function normalizeTabState(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      tab: VALID_TABS.has(src.tab) ? src.tab : 'symbols',
+      symbolSub: VALID_SYMBOL_SUBS.has(src.symbolSub) ? src.symbolSub : 'emoticon'
+    };
+  }
+
+  function readCachedTabState() {
+    try {
+      const raw = localStorage.getItem(TAB_STATE_KEY);
+      if (!raw) return normalizeTabState(null);
+      return normalizeTabState(JSON.parse(raw));
+    } catch (_) {
+      return normalizeTabState(null);
+    }
+  }
+
+  function writeCachedTabState(state) {
+    try {
+      localStorage.setItem(TAB_STATE_KEY, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  const initialTabState = readCachedTabState();
   let drawerSettings = { ...AD_DEFAULT_SETTINGS };
   let drawerEl = null;
   let isOpen = false;
-  let activeTab = 'symbols'; // symbols | home | cache | templates
-  let activeSymbolSub = 'emoticon'; // emoticon | gif | sticker
+  let activeTab = initialTabState.tab; // symbols | home | cache | templates
+  let activeSymbolSub = initialTabState.symbolSub; // emoticon | gif | sticker
+  let userSelectedTab = false;
+  let userSelectedSymbolSub = false;
   let lastTarget = null;
   let bridgeSeq = 0;
   let feedbackTimer = null;
@@ -1316,36 +1346,52 @@
   }
 
   // ---------- Tab & Drawer Controls ----------
-  function switchSymbolSub(sub) {
-    activeSymbolSub = sub;
-    if (!drawerEl) return;
-    drawerEl.querySelectorAll('.bb-ad-subtab').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.sub === sub);
-    });
-    drawerEl.querySelectorAll('[data-subpanel]').forEach((panel) => {
-      panel.hidden = panel.dataset.subpanel !== sub;
-    });
-    if (sub === 'emoticon') ensureEmoticons();
-    else if (sub === 'gif' && !gifLoadedOnce) void loadGifs({ query: gifQuery, reset: true });
-    else if (sub === 'sticker') void loadStickers();
+  function persistTabState() {
+    const state = normalizeTabState({ tab: activeTab, symbolSub: activeSymbolSub });
+    writeCachedTabState(state);
+    void storageLocalSet({ [TAB_STATE_KEY]: state }).catch(() => {});
   }
 
-  function switchTab(tab) {
-    activeTab = tab;
+  function switchSymbolSub(sub, { persist = true } = {}) {
+    const nextSub = VALID_SYMBOL_SUBS.has(sub) ? sub : 'emoticon';
+    activeSymbolSub = nextSub;
+    if (persist) {
+      userSelectedSymbolSub = true;
+      persistTabState();
+    }
+    if (!drawerEl) return;
+    drawerEl.querySelectorAll('.bb-ad-subtab').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.sub === nextSub);
+    });
+    drawerEl.querySelectorAll('[data-subpanel]').forEach((panel) => {
+      panel.hidden = panel.dataset.subpanel !== nextSub;
+    });
+    if (nextSub === 'emoticon') ensureEmoticons();
+    else if (nextSub === 'gif' && !gifLoadedOnce) void loadGifs({ query: gifQuery, reset: true });
+    else if (nextSub === 'sticker') void loadStickers();
+  }
+
+  function switchTab(tab, { persist = true } = {}) {
+    const nextTab = VALID_TABS.has(tab) ? tab : 'symbols';
+    activeTab = nextTab;
+    if (persist) {
+      userSelectedTab = true;
+      persistTabState();
+    }
     if (!drawerEl) return;
     drawerEl.querySelectorAll('.bb-ad-tab').forEach((btn) => {
-      const active = btn.dataset.tab === tab;
+      const active = btn.dataset.tab === nextTab;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', String(active));
     });
     drawerEl.querySelectorAll('[data-panel]').forEach((panel) => {
-      panel.hidden = panel.dataset.panel !== tab;
+      panel.hidden = panel.dataset.panel !== nextTab;
     });
 
-    if (tab === 'symbols') switchSymbolSub(activeSymbolSub);
-    else if (tab === 'home' && !homeLoadedOnce) void loadHomeImages();
-    else if (tab === 'cache') void refreshCacheImages();
-    else if (tab === 'templates') {
+    if (nextTab === 'symbols') switchSymbolSub(activeSymbolSub, { persist: false });
+    else if (nextTab === 'home' && !homeLoadedOnce) void loadHomeImages();
+    else if (nextTab === 'cache') void refreshCacheImages();
+    else if (nextTab === 'templates') {
       if (!templatesLoaded) void loadTemplates();
       else renderTemplates();
     }
@@ -1366,7 +1412,7 @@
     isOpen = true;
     activeTriggerEl = triggerEl || activeTriggerEl;
     updateTargetPill();
-    switchTab(tab || activeTab);
+    switchTab(tab || activeTab, { persist: false });
     requestAnimationFrame(() => {
       if (isOpen && drawerEl) {
         drawerEl.classList.add('bb-open');
@@ -1591,6 +1637,19 @@
     openDrawer({ tab: e?.detail?.tab || null });
   });
 
+  void storageLocalGet({ [TAB_STATE_KEY]: null }).then((res) => {
+    const raw = res?.[TAB_STATE_KEY];
+    if (!raw || typeof raw !== 'object') return;
+    const saved = normalizeTabState(raw);
+    if (!userSelectedTab && !isOpen) {
+      activeTab = saved.tab;
+    }
+    if (!userSelectedSymbolSub && !isOpen) {
+      activeSymbolSub = saved.symbolSub;
+    }
+    writeCachedTabState({ tab: activeTab, symbolSub: activeSymbolSub });
+  });
+
   if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
     try {
       chrome.storage.sync.get({ [AD_SETTINGS_KEY]: AD_DEFAULT_SETTINGS }, (res) => {
@@ -1626,6 +1685,14 @@
         stickerNamesMap = raw && typeof raw === 'object' ? { ...raw } : {};
         if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
           renderSelectedStickerPack();
+        }
+      }
+      if (changes[TAB_STATE_KEY]) {
+        const saved = normalizeTabState(changes[TAB_STATE_KEY].newValue);
+        writeCachedTabState(saved);
+        if (!isOpen) {
+          activeTab = saved.tab;
+          activeSymbolSub = saved.symbolSub;
         }
       }
     });
