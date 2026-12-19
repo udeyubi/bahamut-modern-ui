@@ -30,6 +30,7 @@
   - 將浮動按鈕層級提升至 `z-index: 95`（高於 `#BH-menu-path` `90` 與 `.c-fixed-header--scroll` `89`，仍低於左側抽屜 `99` 與頂部 `.main-nav` `100`），且頂部邊界僅避開 `.main-nav`（`bottom + 4px`），不再與次導覽列或捲動標題列碰撞。
 
 ### 問題修復與架構重構
+- **修正 `last=1`／`#down` 跳至最後一樓畫面持續被往下擠（重複 `-96px` 漂移）**：`fixInitialAnchorOffset()` 遇到 `#down` 改為直接對齊本頁最後一個可見樓層（自動略過被黑名單隱藏的樓層），並於錨點搜尋與 `pinElementToTop()` 過濾 `display: none`（如 `#fe_balloon_toolbar`）及 `position: fixed`（如 `.bb-reply-modal`）元素，同時加入捲動無效自動中止與自動換頁防誤觸保護，確保載入期間即使上方圖片或廣告撐開也能穩定停留在最後一樓（`y = 96px`）。
 - **修正單頁討論串自動換頁頂部版面跳動（CLS）**：僅於巴哈原生 HTML 存在頂部分頁槽位（多頁討論串）或可往前載入上一頁時才掛載 `.bb-pager-top`，避免單頁討論串在第一樓上方多插「已到達第 1 頁」橫條將主文下推 `52px`（實測單頁討論串 CLS 由 `~0.055` 降至 `<0.004`）。
 - **修正編輯文章返回導向與 `.usertitle` 稱號顯示**：編輯返回改用有效參數 `sn=` 取代失效的 `gothis=` 並保留 `s_author` 篩選參數，精準導向目標頁並高亮釘選於 `96px`；同時於文章卡片作者列（`.bb-x-author-line`）的暱稱與帳號間正確渲染原生 `.usertitle` 稱號徽章。
 - **修正動態載入樓層原生貼圖點擊失效**：於 `src/page-bridge.js` 的 `bb:hydrate-posts` 自動為無限滾動、快速回文與通知預覽動態載入的樓層補綁 `Bahamut.Sticker.bindContentStickerClick`（具防重複綁定保護），點擊貼圖可正常開啟貼圖商店頁。
