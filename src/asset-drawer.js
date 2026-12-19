@@ -113,6 +113,7 @@
   let stickerLoading = false;
   let selectedPackId = 'recent';
   let recentStickersCache = [];
+  let recentGridDirty = false;
   let stickerNamesMap = {};
   let stickerSearchQuery = '';
   let renamingSticker = null; // { packId, sid, url }
@@ -875,9 +876,28 @@
     stickerNamesMap = rawNames && typeof rawNames === 'object' ? { ...rawNames } : {};
   }
 
+  function syncNativeRecentIntoCache() {
+    const nativeList = readNativeRecentStickers();
+    if (!nativeList.length) return false;
+    const merged = sanitizeRecentList([...nativeList, ...recentStickersCache]);
+    const changed =
+      merged.length !== recentStickersCache.length ||
+      merged.some(
+        (item, idx) =>
+          item.sticker_group !== recentStickersCache[idx]?.sticker_group ||
+          item.sticker_img !== recentStickersCache[idx]?.sticker_img
+      );
+    if (changed) {
+      recentStickersCache = merged;
+      recentGridDirty = true;
+    }
+    return changed;
+  }
+
   function recordRecentSticker(packId, stickerId) {
     const entry = { sticker_group: Number(packId), sticker_img: String(stickerId) };
     recentStickersCache = sanitizeRecentList([entry, ...recentStickersCache]);
+    recentGridDirty = true;
     // Dual-write: extended list (up to 72) in chrome.storage.local + top 16 back to native localStorage
     void storageLocalSet({ [EXTENDED_RECENT_KEY]: recentStickersCache }).catch(() => {});
     try {
@@ -935,6 +955,7 @@
         return;
       }
     } else if (selectedPackId === 'recent') {
+      recentGridDirty = false;
       const limit = drawerSettings.recentStickerLimit;
       const validIds = new Set(stickerPacks.map((p) => String(p.id)));
       items = recentStickersCache
@@ -1368,7 +1389,16 @@
     });
     if (nextSub === 'emoticon') ensureEmoticons();
     else if (nextSub === 'gif' && !gifLoadedOnce) void loadGifs({ query: gifQuery, reset: true });
-    else if (nextSub === 'sticker') void loadStickers();
+    else if (nextSub === 'sticker') {
+      if (stickerPacks !== null) {
+        syncNativeRecentIntoCache();
+        if (recentGridDirty && selectedPackId === 'recent' && !stickerSearchQuery) {
+          renderSelectedStickerPack();
+        }
+      } else {
+        void loadStickers();
+      }
+    }
   }
 
   function switchTab(tab, { persist = true } = {}) {
@@ -1676,9 +1706,8 @@
       }
       if (changes[EXTENDED_RECENT_KEY]) {
         recentStickersCache = sanitizeRecentList(changes[EXTENDED_RECENT_KEY].newValue);
-        if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
-          renderSelectedStickerPack();
-        }
+        // Defer re-rendering the open "最近使用" grid so stickers do not jump under the user's cursor while clicking
+        recentGridDirty = true;
       }
       if (changes[STICKER_NAMES_KEY]) {
         const raw = changes[STICKER_NAMES_KEY].newValue;
