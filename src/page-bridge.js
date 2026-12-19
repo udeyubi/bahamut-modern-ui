@@ -12,6 +12,24 @@
     bahaGifCss: 'https://i2.bahamut.com.tw/css/plugins/baha_gif.css'
   };
 
+  const C_PAGE_TOASTR_OPTIONS = {
+    positionClass: 'toast-top-center',
+    showDuration: 60,
+    hideDuration: 120,
+    tapToDismiss: false
+  };
+
+  function ensureToastrOptions() {
+    if (window.toastr && typeof window.toastr === 'object') {
+      if (!window.toastr.options || typeof window.toastr.options !== 'object') {
+        window.toastr.options = {};
+      }
+      if (!window.toastr.options.positionClass) {
+        Object.assign(window.toastr.options, C_PAGE_TOASTR_OPTIONS);
+      }
+    }
+  }
+
   function validateBahamutAssetUrl(url, fallback) {
     if (typeof url === 'string' && url.trim()) {
       try {
@@ -83,6 +101,8 @@
   }
 
   function ensureCoAssetsLoaded(coAssets) {
+    ensureToastrOptions();
+
     const forumCUrl = validateBahamutAssetUrl(coAssets?.forumC, FALLBACK_CO_ASSETS.forumC);
     const stickerUrl = validateBahamutAssetUrl(coAssets?.sticker, FALLBACK_CO_ASSETS.sticker);
     const bahaGifCssUrl = validateBahamutAssetUrl(coAssets?.bahaGifCss, FALLBACK_CO_ASSETS.bahaGifCss);
@@ -92,7 +112,10 @@
     return Promise.all([
       loadScriptOnce(forumCUrl, '/js/forum_c.js', () => Boolean(window.Forum?.C)),
       loadScriptOnce(stickerUrl, '/js/plugins/sticker.js', () => Boolean(window.Bahamut?.Sticker))
-    ]);
+    ]).then((res) => {
+      ensureToastrOptions();
+      return res;
+    });
   }
 
   function getCommentSnC(item) {
@@ -454,6 +477,34 @@
     }
   }
 
+  const STICKER_CLICK_SELECTOR = 'img[src^="https://im.bahamut.com.tw/sticker/"]';
+
+  function hasNativeStickerClickHandler(el) {
+    try {
+      const clickEvents = window.jQuery?._data?.(el, 'events')?.click;
+      return Array.isArray(clickEvents) && clickEvents.some((h) => h?.selector === STICKER_CLICK_SELECTOR);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function bindPostStickerClicks(postEl) {
+    const bindClick = window.Bahamut?.Sticker?.bindContentStickerClick;
+    if (!postEl || typeof bindClick !== 'function') return;
+    postEl.querySelectorAll('.c-post__body, .c-reply').forEach((el) => {
+      if (el.dataset.bbStickerClickBound || hasNativeStickerClickHandler(el)) {
+        el.dataset.bbStickerClickBound = '1';
+        return;
+      }
+      el.dataset.bbStickerClickBound = '1';
+      try {
+        bindClick({ contentElement: el });
+      } catch (_) {
+        delete el.dataset.bbStickerClickBound;
+      }
+    });
+  }
+
   function ensureDialogStickerDelegate(container) {
     if (!container || container._bbStickerInit) return;
     if (!window.Bahamut?.Sticker || !window.jQuery) return;
@@ -514,6 +565,7 @@
 
   // Hydrate dynamically inserted posts in the page world.
   window.addEventListener('bb:hydrate-posts', (event) => {
+    ensureToastrOptions();
     const postIds = event?.detail?.postIds;
     const containerSelector = event?.detail?.containerSelector;
     const coAssets = event?.detail?.coAssets || null;
@@ -542,6 +594,7 @@
     hydrateTwitterEmbeds(isNoticeDialog ? [initial.container] : initial.postEls);
 
     const runHydration = () => {
+      ensureToastrOptions();
       const { container, postEls } = resolveTargets();
       if (postEls.length === 0) return;
       if (isNoticeDialog && (!container || !container.isConnected)) return;
@@ -618,6 +671,10 @@
           try { Common.initPhotoSwipe(`#${escapedId} .c-article__content`); } catch (_) {}
           try { Common.initPhotoSwipe(`#${escapedId} .c-reply`); } catch (_) {}
         }
+
+        try {
+          bindPostStickerClicks(postEl);
+        } catch (_) {}
       }
 
       // Idempotent global tippy & honor binders (they filter by :not([aria-expanded]) / honors-done)
@@ -970,7 +1027,7 @@
     } catch (_) {}
   });
 
-  const BAHA_IMG_HOSTS = /(?:^|\.)(?:bahamut\.com\.tw|gamer\.com\.tw)$/i;
+  const BAHA_IMG_HOSTS = /(?:^|\.)(?:bahamut\.com\.tw|gamer\.com\.tw|klipy\.com|klipy\.co|tenor\.com)$/i;
   function isSafeBahaImageUrl(value) {
     if (typeof value !== 'string' || !/^https:\/\/[^\s"'<>[\]\\]+$/.test(value)) return false;
     try {
@@ -1018,6 +1075,8 @@
   window.addEventListener('bb:img-rte-insert', (event) => {
     const requestId = event?.detail?.requestId;
     const url = event?.detail?.url;
+    const inline = Boolean(event?.detail?.inline);
+    const emotionId = event?.detail?.emotionId;
     if (!requestId) return;
 
     let ok = false;
@@ -1032,7 +1091,8 @@
         if (rte.isPlainText && rte.source) {
           const src = rte.source;
           src.focus();
-          src.setRangeText(`[img=${url}]\n`, src.selectionStart, src.selectionEnd, 'end');
+          const token = emotionId ? `[e${emotionId}]` : inline ? `[img=${url}]` : `[img=${url}]\n`;
+          src.setRangeText(token, src.selectionStart, src.selectionEnd, 'end');
           src.dispatchEvent(new Event('input', { bubbles: true }));
           ok = true;
         } else if (rte.win && rte.doc?.body) {
@@ -1044,10 +1104,57 @@
             range.collapse(false);
             selection.addRange(range);
           }
-          ok = Boolean(rte.doc.execCommand('insertHTML', false, `<img src="${escapeImgAttr(url)}"><br>`));
+          const html = inline
+            ? `<img src="${escapeImgAttr(url)}">`
+            : `<img src="${escapeImgAttr(url)}"><br>`;
+          ok = Boolean(rte.doc.execCommand('insertHTML', false, html));
         }
         if (ok) {
           try { window.Forum?.Editor?.detectThumbnail?.(); } catch (_) {}
+        }
+      }
+    } catch (_) {
+      ok = false;
+    }
+
+    window.dispatchEvent(
+      new CustomEvent('bb:img-rte-response', {
+        detail: { requestId, ok }
+      })
+    );
+  });
+
+  window.addEventListener('bb:img-rte-insert-text', (event) => {
+    const requestId = event?.detail?.requestId;
+    const text = typeof event?.detail?.text === 'string' ? event.detail.text : '';
+    if (!requestId) return;
+
+    let ok = false;
+    try {
+      const info = resolveMainWorldRte();
+      if (info && text) {
+        const { rte, editorEl } = info;
+        const postTips = editorEl.closest('.c-quick-reply')?.querySelector('#postTips');
+        if (postTips && getComputedStyle(postTips).display !== 'none') {
+          postTips.style.display = 'none';
+        }
+        if (rte.isPlainText && rte.source) {
+          const src = rte.source;
+          src.focus();
+          src.setRangeText(text, src.selectionStart, src.selectionEnd, 'end');
+          src.dispatchEvent(new Event('input', { bubbles: true }));
+          ok = true;
+        } else if (rte.win && rte.doc?.body) {
+          rte.win.focus();
+          const selection = rte.win.getSelection();
+          if (selection && !selection.rangeCount) {
+            const range = rte.doc.createRange();
+            range.selectNodeContents(rte.doc.body);
+            range.collapse(false);
+            selection.addRange(range);
+          }
+          const html = escapeImgAttr(text).replace(/\r\n|\r|\n/g, '<br>');
+          ok = Boolean(rte.doc.execCommand('insertHTML', false, html));
         }
       }
     } catch (_) {

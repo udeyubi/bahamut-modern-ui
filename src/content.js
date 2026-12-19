@@ -8,6 +8,7 @@
   const MAX_GAP_PAGES_AFTER_POST = 5;
   const NAV_OFFSET = 96;
   let activePinStop = null;
+  let pinScrollSuppressUntil = 0;
 
   const {
     resolveMyUserId,
@@ -16,7 +17,8 @@
     attachModalWheelLock,
     readCachedBooleanSetting,
     writeCachedBooleanSetting,
-    readBooleanSetting
+    readBooleanSetting,
+    initCommentCharCounter
   } = globalThis.BetterBahaShared || {};
 
   function initTwitterCardsOnPage() {
@@ -108,7 +110,18 @@
       quickTool.appendChild(triggerBtn);
     }
 
-    // Add "看我的文" button right below "回文" (opens in new tab)
+    // Add "看我的文" (or "看全部" when filtering by s_author) button right below "回文"
+    function buildAllPostsUrl() {
+      const sp = new URLSearchParams(location.search);
+      const bsn = sp.get('bsn') || document.querySelector('form[name="frm"] input[name="bsn"]')?.value || '';
+      const snA = sp.get('snA') || document.querySelector('form[name="frm"] input[name="snA"]')?.value || '';
+      if (!bsn || !snA) return '';
+      const params = new URLSearchParams({ bsn, snA });
+      const subbsn = sp.get('subbsn');
+      if (subbsn) params.set('subbsn', subbsn);
+      return `https://forum.gamer.com.tw/C.php?${params.toString()}`;
+    }
+
     function buildMyPostsUrl(userId, jumpToLastFloor = true) {
       const sp = new URLSearchParams(location.search);
       const bsn = sp.get('bsn') || document.querySelector('form[name="frm"] input[name="bsn"]')?.value || '';
@@ -136,32 +149,50 @@
       );
     }
 
-    const myUserId = resolveMyUserId();
-    const initialMyPostsUrl = buildMyPostsUrl(myUserId, true);
-    if (initialMyPostsUrl && !quickTool.querySelector('.bb-my-posts-btn')) {
-      const myPostsBtn = document.createElement('a');
-      myPostsBtn.className = 'quicktool iconbtn bb-my-posts-btn';
-      myPostsBtn.target = '_blank';
-      myPostsBtn.rel = 'noopener';
-      applyMyPostsBtnState(myPostsBtn, myUserId, true);
-      myPostsBtn.innerHTML = `
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2.5c-3.33 0-10 1.67-10 5V22h20v-2.5c0-3.33-6.67-5-10-5z"/>
-        </svg>
-        <span class="bb-btn-label">看我的文</span>
-      `;
-      triggerBtn.insertAdjacentElement('afterend', myPostsBtn);
+    const activeFilterAuthor = (new URLSearchParams(location.search).get('s_author') || '').trim();
+    if (activeFilterAuthor) {
+      const allPostsUrl = buildAllPostsUrl();
+      if (allPostsUrl && !quickTool.querySelector('.bb-my-posts-btn')) {
+        const viewAllBtn = document.createElement('a');
+        viewAllBtn.className = 'quicktool iconbtn bb-my-posts-btn bb-view-all-btn';
+        viewAllBtn.href = allPostsUrl;
+        viewAllBtn.setAttribute('title', `看全部・回到完整討論串（目前只看 ${activeFilterAuthor}）`);
+        viewAllBtn.innerHTML = `
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 5h2v2H3V5zm4 0h14v2H7V5zM3 11h2v2H3v-2zm4 0h14v2H7v-2zM3 17h2v2H3v-2zm4 0h14v2H7v-2z"/>
+          </svg>
+          <span class="bb-btn-label">看全部</span>
+        `;
+        triggerBtn.insertAdjacentElement('afterend', viewAllBtn);
+      }
+    } else {
+      const myUserId = resolveMyUserId();
+      const initialMyPostsUrl = buildMyPostsUrl(myUserId, true);
+      if (initialMyPostsUrl && !quickTool.querySelector('.bb-my-posts-btn')) {
+        const myPostsBtn = document.createElement('a');
+        myPostsBtn.className = 'quicktool iconbtn bb-my-posts-btn';
+        myPostsBtn.target = '_blank';
+        myPostsBtn.rel = 'noopener';
+        applyMyPostsBtnState(myPostsBtn, myUserId, true);
+        myPostsBtn.innerHTML = `
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2.5c-3.33 0-10 1.67-10 5V22h20v-2.5c0-3.33-6.67-5-10-5z"/>
+          </svg>
+          <span class="bb-btn-label">看我的文</span>
+        `;
+        triggerBtn.insertAdjacentElement('afterend', myPostsBtn);
 
-      readBooleanSetting(MY_POSTS_LAST_FLOOR_KEY, (enabled) => {
-        applyMyPostsBtnState(myPostsBtn, myUserId, enabled);
-      });
-
-      if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
-        chrome.storage.onChanged.addListener((changes, areaName) => {
-          if (areaName === 'sync' && changes[MY_POSTS_LAST_FLOOR_KEY]) {
-            applyMyPostsBtnState(myPostsBtn, myUserId, changes[MY_POSTS_LAST_FLOOR_KEY].newValue !== false);
-          }
+        readBooleanSetting(MY_POSTS_LAST_FLOOR_KEY, (enabled) => {
+          applyMyPostsBtnState(myPostsBtn, myUserId, enabled);
         });
+
+        if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+          chrome.storage.onChanged.addListener((changes, areaName) => {
+            if (areaName === 'sync' && changes[MY_POSTS_LAST_FLOOR_KEY]) {
+              applyMyPostsBtnState(myPostsBtn, myUserId, changes[MY_POSTS_LAST_FLOOR_KEY].newValue !== false);
+            }
+          });
+        }
       }
     }
 
@@ -205,15 +236,28 @@
       }
     }
 
+    let focusRetryTimer = null;
+
     function openModal() {
       replySection.classList.add('bb-open');
       document.body.classList.add('bb-reply-modal-open');
+      clearTimeout(focusRetryTimer);
       requestAnimationFrame(() => {
         focusEditor();
+        // If clicked right after page load before bahaRte finishes binding focus,
+        // retry once for logged-in users so #postTips dismisses cleanly.
+        if (myUserId && quickReply.querySelector('#postTips')) {
+          focusRetryTimer = setTimeout(() => {
+            if (replySection.classList.contains('bb-open') && quickReply.querySelector('#postTips')) {
+              focusEditor();
+            }
+          }, 220);
+        }
       });
     }
 
     function closeModal() {
+      clearTimeout(focusRetryTimer);
       replySection.classList.remove('bb-open');
       document.body.classList.remove('bb-reply-modal-open');
       const tplBox = quickReply.querySelector('#add-template_box');
@@ -378,8 +422,20 @@
       firstAnchor = firstAnchor.previousElementSibling;
     }
 
-    const topBar = createBar('bb-pager-top');
-    firstAnchor.before(topBar);
+    // Only mount topBar when Bahamut natively rendered a top pagination slot (multi-page threads)
+    // or when a previous page exists; single-page threads have no top slot, so injecting a 44px bar
+    // above the first post would push the article down and cause ~0.055 CLS.
+    const hasNativeTopPager = Array.from(
+      center.querySelectorAll(':scope > section.c-section > .c-section__main.page')
+    ).some((el) => {
+      const sec = el.closest('section.c-section');
+      return Boolean(sec && (sec.compareDocumentPosition(firstPost) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    const shouldMountTopBar = hasNativeTopPager || hasPrevPage;
+    const topBar = shouldMountTopBar ? createBar('bb-pager-top') : null;
+    if (topBar) {
+      firstAnchor.before(topBar);
+    }
 
     // Insert bottom bar right after the last post
     const lastPost = initialPosts[initialPosts.length - 1];
@@ -387,6 +443,7 @@
     lastPost.insertAdjacentElement('afterend', bottomBar);
 
     function renderTopBar(errorMsg = '') {
+      if (!topBar) return;
       topBar.classList.remove('bb-clickable', 'bb-done');
       if (isLoadingPrev) {
         topBar.innerHTML = `<span class="bb-spinner"></span><span>正在載入第 ${minLoadedPage - 1} 頁…</span>`;
@@ -486,7 +543,7 @@
     }
 
     async function loadPrevPage() {
-      if (isLoadingPrev || !hasPrevPage || minLoadedPage <= 1) return;
+      if (!topBar || isLoadingPrev || !hasPrevPage || minLoadedPage <= 1) return;
       const targetPage = minLoadedPage - 1;
       isLoadingPrev = true;
       renderTopBar();
@@ -742,7 +799,7 @@
     });
 
     // Manual click fallback on top/bottom bars
-    topBar.addEventListener('click', () => {
+    topBar?.addEventListener('click', () => {
       if (hasPrevPage && !isLoadingPrev) loadPrevPage();
     });
     bottomBar.addEventListener('click', () => {
@@ -840,7 +897,14 @@
 
         if (!autoPagerEnabled) return;
 
-        if (scrollingUp && currentY <= 120 && Date.now() >= prevCooldownUntil && hasPrevPage && !isLoadingPrev) {
+        if (
+          scrollingUp &&
+          currentY <= 120 &&
+          Date.now() >= prevCooldownUntil &&
+          Date.now() >= pinScrollSuppressUntil &&
+          hasPrevPage &&
+          !isLoadingPrev
+        ) {
           loadPrevPage();
         }
 
@@ -1542,8 +1606,20 @@
     window.addEventListener('scroll', updateSwap, { passive: true });
   }
 
+  function isScrollablePinTarget(el) {
+    if (!(el instanceof Element) || !el.isConnected) return false;
+    if (el.getClientRects().length === 0) return false;
+    let cur = el;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const cs = getComputedStyle(cur);
+      if (cs.display === 'none' || cs.position === 'fixed') return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
   function pinElementToTop(target, targetTop, maxDurationMs = 6000) {
-    if (!target) return;
+    if (!isScrollablePinTarget(target)) return;
     if (typeof activePinStop === 'function') {
       activePinStop();
     }
@@ -1575,11 +1651,25 @@
     };
 
     const align = () => {
-      if (stopped || !target.isConnected) return;
+      if (stopped) return;
+      if (!isScrollablePinTarget(target)) {
+        stopTracking();
+        return;
+      }
       const rect = target.getBoundingClientRect();
       const delta = rect.top - targetTop;
       if (Math.abs(delta) > 1) {
+        const beforeScrollY = window.scrollY;
+        pinScrollSuppressUntil = Date.now() + 250;
         window.scrollBy({ top: delta, behavior: 'instant' });
+        const scrolled = window.scrollY - beforeScrollY;
+        if (Math.abs(scrolled) > 1) {
+          const afterTop = target.getBoundingClientRect().top;
+          if (Math.abs(afterTop - rect.top) < 0.5) {
+            window.scrollTo({ top: beforeScrollY, behavior: 'instant' });
+            stopTracking();
+          }
+        }
       }
     };
 
@@ -1615,20 +1705,32 @@
     const rawHash = location.hash ? decodeURIComponent(location.hash.slice(1)) : '';
     if (!rawHash) return false;
 
-    const NAV_OFFSET = 96;
     const findTarget = () => {
+      if (rawHash.toLowerCase() === 'down') {
+        const posts = document.querySelectorAll('.main-container__center section.c-section[id^="post_"]');
+        for (let i = posts.length - 1; i >= 0; i--) {
+          if (isScrollablePinTarget(posts[i])) return posts[i];
+        }
+      }
+
       const byId = document.getElementById(rawHash);
-      if (byId) return byId;
+      if (isScrollablePinTarget(byId)) return byId;
+
       const byPostId = /^\d+$/.test(rawHash) ? document.getElementById(`post_${rawHash}`) : null;
-      if (byPostId) return byPostId;
+      if (isScrollablePinTarget(byPostId)) return byPostId;
+
       const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(rawHash) : rawHash.replace(/"/g, '\\"');
       const byName = document.querySelector(`a[name="${escaped}"]`);
       if (byName) {
         let next = byName.nextElementSibling;
-        while (next && next.tagName === 'A' && !next.textContent.trim()) {
+        while (
+          next &&
+          ((next.tagName === 'A' && !next.textContent.trim()) || !isScrollablePinTarget(next))
+        ) {
           next = next.nextElementSibling;
         }
-        return next || byName;
+        if (isScrollablePinTarget(next)) return next;
+        if (isScrollablePinTarget(byName)) return byName;
       }
       return null;
     };
@@ -1753,151 +1855,11 @@
     );
   }
 
-  function initCommentCharCounter() {
-    const MAX_BYTES = 255;
-    const WARN_BYTES = 210;
-    const RADIUS = 10;
-    const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-    const SVG_NS = 'http://www.w3.org/2000/svg';
-    const encoder = new TextEncoder();
-
-    function getUtf8ByteLength(str) {
-      if (!str) return 0;
-      return encoder.encode(str).length;
-    }
-
-    function ensureRing(replyInput) {
-      let ring = replyInput.querySelector('.bb-comment-ring');
-      if (ring) return ring;
-
-      ring = document.createElement('span');
-      ring.className = 'bb-comment-ring';
-      ring.dataset.state = 'normal';
-      ring.setAttribute('aria-live', 'polite');
-
-      const svg = document.createElementNS(SVG_NS, 'svg');
-      svg.setAttribute('class', 'bb-comment-ring__svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('aria-hidden', 'true');
-
-      const track = document.createElementNS(SVG_NS, 'circle');
-      track.setAttribute('class', 'bb-comment-ring__track');
-      track.setAttribute('cx', '12');
-      track.setAttribute('cy', '12');
-      track.setAttribute('r', String(RADIUS));
-
-      const bar = document.createElementNS(SVG_NS, 'circle');
-      bar.setAttribute('class', 'bb-comment-ring__bar');
-      bar.setAttribute('cx', '12');
-      bar.setAttribute('cy', '12');
-      bar.setAttribute('r', String(RADIUS));
-      bar.setAttribute('stroke-dasharray', CIRCUMFERENCE.toFixed(3));
-      bar.setAttribute('stroke-dashoffset', CIRCUMFERENCE.toFixed(3));
-
-      svg.appendChild(track);
-      svg.appendChild(bar);
-
-      const num = document.createElement('span');
-      num.className = 'bb-comment-ring__num';
-
-      ring.appendChild(svg);
-      ring.appendChild(num);
-
-      const commentIcon = replyInput.querySelector('.comment_icon');
-      if (commentIcon) {
-        commentIcon.prepend(ring);
-      } else {
-        ring.classList.add('bb-comment-ring--standalone');
-        replyInput.appendChild(ring);
-      }
-      return ring;
-    }
-
-    function updateCounter(textarea) {
-      if (!(textarea instanceof HTMLTextAreaElement)) return;
-      const replyInput = textarea.closest('.reply-input');
-      if (!replyInput) return;
-
-      const bytes = getUtf8ByteLength(textarea.value || '');
-      if (bytes === 0) {
-        const existing = replyInput.querySelector('.bb-comment-ring');
-        if (existing) {
-          existing.classList.remove('is-visible');
-          existing.dataset.state = 'normal';
-          existing.dataset.compact = '0';
-          existing.removeAttribute('title');
-          const numEl = existing.querySelector('.bb-comment-ring__num');
-          if (numEl) numEl.textContent = '';
-          const barEl = existing.querySelector('.bb-comment-ring__bar');
-          if (barEl) barEl.style.strokeDashoffset = CIRCUMFERENCE.toFixed(3);
-        }
-        return;
-      }
-
-      const ring = ensureRing(replyInput);
-      const barEl = ring.querySelector('.bb-comment-ring__bar');
-      const numEl = ring.querySelector('.bb-comment-ring__num');
-
-      const progress = Math.min(bytes / MAX_BYTES, 1);
-      const offset = CIRCUMFERENCE * (1 - progress);
-      let state = 'normal';
-      let label = '';
-      let tooltip = '';
-
-      if (bytes <= MAX_BYTES) {
-        const remaining = Math.floor((MAX_BYTES - bytes) / 3);
-        state = bytes >= WARN_BYTES ? 'warn' : 'normal';
-        label = String(remaining);
-        tooltip = `剩餘約 ${remaining} 字（${bytes} / ${MAX_BYTES} bytes）`;
-      } else {
-        const over = Math.ceil((bytes - MAX_BYTES) / 3);
-        state = 'over';
-        label = `-${over}`;
-        tooltip = `已超出約 ${over} 字（${bytes} / ${MAX_BYTES} bytes，超過上限無法送出）`;
-      }
-
-      ring.dataset.state = state;
-      ring.dataset.compact = label.length >= 3 ? '1' : '0';
-      ring.title = tooltip;
-      if (barEl) barEl.style.strokeDashoffset = offset.toFixed(3);
-      if (numEl) numEl.textContent = label;
-      ring.classList.add('is-visible');
-    }
-
-    function onTargetTextarea(e) {
-      const target = e.target;
-      if (target instanceof HTMLTextAreaElement && target.classList.contains('content-edit')) {
-        updateCounter(target);
-      }
-    }
-
-    document.addEventListener('input', onTargetTextarea, true);
-    document.addEventListener('change', onTargetTextarea, true);
-    document.addEventListener('focusin', onTargetTextarea, true);
-    document.addEventListener('focusout', onTargetTextarea, true);
-    document.addEventListener(
-      'keydown',
-      (e) => {
-        const target = e.target;
-        if (!(target instanceof HTMLTextAreaElement) || !target.classList.contains('content-edit')) return;
-        if (e.key === 'Enter' || e.key === 'Escape') {
-          setTimeout(() => updateCounter(target), 80);
-          setTimeout(() => updateCounter(target), 350);
-        }
-      },
-      true
-    );
-
-    // Sync any pre-filled textareas (e.g. restored by browser bfcache)
-    document.querySelectorAll('.reply-input textarea.content-edit').forEach((ta) => {
-      if (ta.value) updateCounter(ta);
-    });
-  }
-
   function initEditPostReturnAnchor() {
     const EDIT_RETURN_KEY = 'bb_edit_return_target';
     const EDIT_RETURN_TTL_MS = 30 * 60 * 1000;
     const PRESERVED_PARAMS = ['bsn', 'snA', 'subbsn', 's_author', 's_sort', 's_key', 's_type', 'gp', 'media'];
+    const isCoPage = /\/Co\.php$/i.test(location.pathname);
 
     function getCurrentThreadParams() {
       const sp = new URLSearchParams(location.search);
@@ -1907,7 +1869,21 @@
       return { sp, bsn, snA, sAuthor };
     }
 
+    function readTippyOptionData(root) {
+      const btn =
+        root?.querySelector?.('.tippy-option-menu[data-tippy]') ||
+        document.querySelector('.tippy-option-menu[aria-expanded="true"][data-tippy]');
+      const raw = btn?.getAttribute('data-tippy');
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw);
+      } catch (_) {
+        return null;
+      }
+    }
+
     function getRenderedPageNum() {
+      if (isCoPage) return 0;
       const n = parseInt(document.querySelector('#BH-pagebtn .pagenow')?.textContent?.trim() || '', 10);
       if (Number.isFinite(n) && n > 0) return n;
       const urlPage = parseInt(new URLSearchParams(location.search).get('page') || '1', 10);
@@ -1916,7 +1892,8 @@
 
     function buildThreadPageUrl(pageNum, opts = {}) {
       const current = new URL(location.href);
-      const next = new URL(current.pathname, current.origin);
+      const targetPath = opts.pathname || current.pathname;
+      const next = new URL(targetPath, current.origin);
       for (const key of PRESERVED_PARAMS) {
         const val = current.searchParams.get(key);
         if (val !== null && val !== '') next.searchParams.set(key, val);
@@ -1927,10 +1904,11 @@
         if (opts.sAuthor) next.searchParams.set('s_author', opts.sAuthor);
         else next.searchParams.delete('s_author');
       }
-      if (opts.gothis) {
+      if (opts.sn) {
         next.searchParams.delete('page');
-        next.searchParams.set('gothis', String(opts.gothis));
+        next.searchParams.set('sn', String(opts.sn));
       } else if (pageNum > 0) {
+        next.searchParams.delete('sn');
         next.searchParams.set('page', String(pageNum));
       }
       return next.toString();
@@ -1943,8 +1921,15 @@
       if (!post) return;
       const sn = post.id.replace(/^post_/, '');
       if (!sn) return;
-      const page = parseInt(post.dataset.bbPage || '', 10) || getRenderedPageNum();
-      lastInteractedPost = { sn, page, ts: Date.now() };
+      const page = isCoPage ? 0 : parseInt(post.dataset.bbPage || '', 10) || getRenderedPageNum();
+      const tippyData = readTippyOptionData(post);
+      lastInteractedPost = {
+        sn,
+        page,
+        bsn: tippyData?.bsn ? String(tippyData.bsn) : '',
+        snA: tippyData?.snA ? String(tippyData.snA) : '',
+        ts: Date.now()
+      };
     }
 
     document.addEventListener('pointerdown', recordPostInteraction, true);
@@ -1957,21 +1942,35 @@
         const editLink = e.target?.closest?.('a[data-action="edit"]');
         if (!editLink) return;
 
-        const { sp, bsn, snA, sAuthor } = getCurrentThreadParams();
+        const { sp, bsn: curBsn, snA: curSnA, sAuthor } = getCurrentThreadParams();
         const directPost = editLink.closest('section.c-section[id^="post_"]');
-        let sn = directPost ? directPost.id.replace(/^post_/, '') : '';
-        let page = directPost ? parseInt(directPost.dataset.bbPage || '', 10) || getRenderedPageNum() : 0;
+        const activeTippy = readTippyOptionData(directPost);
 
-        if (!sn && lastInteractedPost && Date.now() - lastInteractedPost.ts < 60 * 1000) {
-          sn = lastInteractedPost.sn;
-          page = lastInteractedPost.page;
+        let bsn = curBsn || (activeTippy?.bsn ? String(activeTippy.bsn) : '');
+        let snA = curSnA || (activeTippy?.snA ? String(activeTippy.snA) : '');
+        let sn = directPost
+          ? directPost.id.replace(/^post_/, '')
+          : activeTippy?.sn
+            ? String(activeTippy.sn)
+            : '';
+        let page = isCoPage
+          ? 0
+          : directPost
+            ? parseInt(directPost.dataset.bbPage || '', 10) || getRenderedPageNum()
+            : 0;
+
+        if (lastInteractedPost && Date.now() - lastInteractedPost.ts < 60 * 1000) {
+          if (!sn) sn = lastInteractedPost.sn;
+          if (!page && !isCoPage) page = lastInteractedPost.page;
+          if (!bsn && lastInteractedPost.bsn) bsn = lastInteractedPost.bsn;
+          if (!snA && lastInteractedPost.snA) snA = lastInteractedPost.snA;
         }
-        if (!page) {
+        if (!page && !isCoPage) {
           page = getRenderedPageNum();
         }
 
-        // Patch location.search with the true page so Bahamut's own edit handler doesn't fall back to page=1
-        if (page > 0 && sp.get('page') !== String(page)) {
+        // Patch location.search with the true page on C.php so Bahamut's own edit handler doesn't fall back to page=1
+        if (!isCoPage && page > 0 && sp.get('page') !== String(page)) {
           try {
             history.replaceState(null, '', buildThreadPageUrl(page));
           } catch (_) {}
@@ -1997,53 +1996,79 @@
       true
     );
 
-    // Handle returning to C.php after finishing an edit
-    try {
-      const raw = sessionStorage.getItem(EDIT_RETURN_KEY);
-      if (!raw) return false;
-      const rec = JSON.parse(raw);
-      if (!rec?.bsn || !rec?.snA || !rec?.sn) {
-        sessionStorage.removeItem(EDIT_RETURN_KEY);
-        return false;
+    function readValidReturnRecord() {
+      try {
+        const raw = sessionStorage.getItem(EDIT_RETURN_KEY);
+        if (!raw) return null;
+        const rec = JSON.parse(raw);
+        if (!rec?.bsn || !rec?.snA || !rec?.sn) {
+          sessionStorage.removeItem(EDIT_RETURN_KEY);
+          return null;
+        }
+        if (Date.now() - (rec.ts || 0) > EDIT_RETURN_TTL_MS) {
+          sessionStorage.removeItem(EDIT_RETURN_KEY);
+          return null;
+        }
+        const { bsn, snA } = getCurrentThreadParams();
+        if (String(bsn) !== String(rec.bsn) || String(snA) !== String(rec.snA)) {
+          return null;
+        }
+        const ref = document.referrer || '';
+        const fromEditPage = !ref || /\/post1\.php|\/post2\.php|\/post\/\d+\/edit\//i.test(ref);
+        if (!fromEditPage && !rec.redirected) {
+          return null;
+        }
+        return rec;
+      } catch (_) {
+        return null;
       }
-      if (Date.now() - (rec.ts || 0) > EDIT_RETURN_TTL_MS) {
-        sessionStorage.removeItem(EDIT_RETURN_KEY);
-        return false;
-      }
+    }
 
-      const { bsn, snA } = getCurrentThreadParams();
-      if (String(bsn) !== String(rec.bsn) || String(snA) !== String(rec.snA)) {
-        return false;
-      }
+    function redirectIfTargetMissing() {
+      if (isCoPage) return false;
+      const rec = readValidReturnRecord();
+      if (!rec) return false;
+      if (document.getElementById(`post_${rec.sn}`)) return false;
 
-      const ref = document.referrer || '';
-      const fromEditPage = !ref || /\/post1\.php|\/post2\.php|\/post\/\d+\/edit\//i.test(ref);
-      if (!fromEditPage && !rec.redirected) {
-        return false;
-      }
-
-      const targetPost = document.getElementById(`post_${rec.sn}`);
-      if (targetPost) {
-        sessionStorage.removeItem(EDIT_RETURN_KEY);
-        targetPost.classList.remove('bb-new-post-highlight');
-        void targetPost.offsetWidth;
-        targetPost.classList.add('bb-new-post-highlight');
-        pinElementToTop(targetPost, NAV_OFFSET, 4500);
-        return true;
-      }
-
-      // Target post is not on the page Bahamut redirected us to (e.g. bounced to page 1)
+      // Target post is not on the page Bahamut redirected us to (e.g. bounced to page 1 or shifted pages)
       if (!rec.redirected) {
         const currentPage = getRenderedPageNum();
+        const { sAuthor: currentSAuthor } = getCurrentThreadParams();
         rec.redirected = true;
-        sessionStorage.setItem(EDIT_RETURN_KEY, JSON.stringify(rec));
+        try {
+          sessionStorage.setItem(EDIT_RETURN_KEY, JSON.stringify(rec));
+        } catch (_) {}
 
-        const targetUrl =
-          rec.page > 0 && rec.page !== currentPage
-            ? buildThreadPageUrl(rec.page, { bsn: rec.bsn, snA: rec.snA, sAuthor: rec.sAuthor })
-            : !rec.sAuthor
-              ? buildThreadPageUrl(0, { bsn: rec.bsn, snA: rec.snA, gothis: rec.sn })
-              : '';
+        let targetUrl = '';
+        if (rec.sAuthor) {
+          const sameAuthor = currentSAuthor.toLowerCase() === rec.sAuthor.toLowerCase();
+          if (rec.page > 0 && (rec.page !== currentPage || !sameAuthor)) {
+            targetUrl = buildThreadPageUrl(rec.page, {
+              pathname: '/C.php',
+              bsn: rec.bsn,
+              snA: rec.snA,
+              sAuthor: rec.sAuthor
+            });
+          } else {
+            // Fallback to exact post via sn= (s_author doesn't support sn= on C.php)
+            targetUrl = buildThreadPageUrl(0, {
+              pathname: '/C.php',
+              bsn: rec.bsn,
+              snA: rec.snA,
+              sAuthor: '',
+              sn: rec.sn
+            });
+          }
+        } else {
+          // C.php?bsn=...&snA=...&sn=<sn> resolves directly to the exact current page even if floors shifted
+          targetUrl = buildThreadPageUrl(0, {
+            pathname: '/C.php',
+            bsn: rec.bsn,
+            snA: rec.snA,
+            sAuthor: '',
+            sn: rec.sn
+          });
+        }
 
         if (targetUrl && targetUrl !== location.href) {
           location.replace(targetUrl);
@@ -2051,11 +2076,36 @@
         }
       }
 
-      sessionStorage.removeItem(EDIT_RETURN_KEY);
-      return false;
-    } catch (_) {
+      try {
+        sessionStorage.removeItem(EDIT_RETURN_KEY);
+      } catch (_) {}
       return false;
     }
+
+    function pinReturnedPostIfPresent() {
+      if (isCoPage) return false;
+      const rec = readValidReturnRecord();
+      if (!rec) return false;
+
+      const targetPost = document.getElementById(`post_${rec.sn}`);
+      if (targetPost) {
+        try {
+          sessionStorage.removeItem(EDIT_RETURN_KEY);
+        } catch (_) {}
+        targetPost.classList.remove('bb-new-post-highlight');
+        void targetPost.offsetWidth;
+        targetPost.classList.add('bb-new-post-highlight');
+        pinElementToTop(targetPost, NAV_OFFSET, 4500);
+        return true;
+      }
+
+      try {
+        sessionStorage.removeItem(EDIT_RETURN_KEY);
+      } catch (_) {}
+      return false;
+    }
+
+    return { redirectIfTargetMissing, pinReturnedPostIfPresent };
   }
 
   function initYouTubePlayIndicator() {
@@ -2527,14 +2577,18 @@
   }
 
   function init() {
+    const editReturn = initEditPostReturnAnchor();
+    if (editReturn.redirectIfTargetMissing()) {
+      return;
+    }
     initStickyHeaderSwap();
     initTwitterCardsOnPage();
     initQuickReplyModal();
     initLatestFloorButton();
     initAutoPager();
-    initCommentCharCounter();
+    initCommentCharCounter?.();
     initYouTubePlayIndicator();
-    const handledEditReturn = initEditPostReturnAnchor();
+    const handledEditReturn = editReturn.pinReturnedPostIfPresent();
     const handledHash = handledEditReturn ? true : fixInitialAnchorOffset();
     if (!handledHash) {
       initReloadScrollAnchor();

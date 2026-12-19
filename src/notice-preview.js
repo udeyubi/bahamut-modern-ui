@@ -657,17 +657,20 @@
     pillBtn.innerHTML = `
       <span class="bb-unread-wall-pill-icon" aria-hidden="true">${MEGAPHONE_SVG_HTML}</span>
       <span class="bb-unread-wall-pill-text"></span>
-      <span class="bb-unread-wall-pill-dismiss" role="button" tabindex="0" title="收起" aria-label="收起最近通知">✕</span>
     `;
     document.body.appendChild(pillBtn);
     const pillTextEl = pillBtn.querySelector('.bb-unread-wall-pill-text');
-    const pillDismissEl = pillBtn.querySelector('.bb-unread-wall-pill-dismiss');
 
     // --- Free drag & cross-tab position persistence ---
     const PILL_POS_STORAGE_KEY = 'bb_unread_wall_pill_pos_v1';
+    const PILL_ENABLED_STORAGE_KEY = 'bb_pill_enabled';
+    const PILL_COMPACT_STORAGE_KEY = 'bb_pill_compact';
     const PILL_DRAG_THRESHOLD_PX = 5;
     let savedPillPos = null;
     let pillPositionLoaded = false;
+    let pillEnabled = true;
+    let pillCompactMode = false;
+    let pillDisplayLoaded = false;
     let pillDragState = null;
     let suppressNextPillClick = false;
     let suppressPillClickTimer = null;
@@ -687,20 +690,21 @@
 
     function getPillViewportBounds(width, height) {
       const margin = 8;
+      const topNavMargin = 4;
       const viewportW = document.documentElement.clientWidth || window.innerWidth;
       const viewportH = document.documentElement.clientHeight || window.innerHeight;
       let topObstacleBottom = 0;
-      for (const sel of ['.main-nav', '#BH-menu-path']) {
-        const el = document.querySelector(sel);
-        if (!el) continue;
-        const cs = getComputedStyle(el);
-        if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
-        const r = el.getBoundingClientRect();
-        if (r.height > 0 && r.bottom > 0 && r.bottom <= 160) {
-          topObstacleBottom = Math.max(topObstacleBottom, Math.round(r.bottom));
+      const mainNav = document.querySelector('.main-nav');
+      if (mainNav) {
+        const cs = getComputedStyle(mainNav);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden' && (cs.position === 'fixed' || cs.position === 'sticky')) {
+          const r = mainNav.getBoundingClientRect();
+          if (r.height > 0 && r.bottom > 0 && r.bottom <= 120) {
+            topObstacleBottom = Math.round(r.bottom);
+          }
         }
       }
-      const minTop = Math.max(52, topObstacleBottom + margin);
+      const minTop = Math.max(48, topObstacleBottom + topNavMargin);
       const maxTop = Math.max(minTop, viewportH - height - margin);
       const minLeft = margin;
       const maxLeft = Math.max(minLeft, viewportW - width - margin);
@@ -766,6 +770,47 @@
       finishLoad(null);
     }
 
+    function applyPillDisplaySettings({ enabled, compact }) {
+      if (enabled !== undefined) pillEnabled = enabled !== false;
+      if (compact !== undefined) {
+        pillCompactMode = Boolean(compact);
+        pillBtn.classList.toggle('bb-unread-wall-pill--compact', pillCompactMode);
+      }
+    }
+
+    function loadPillDisplaySettings() {
+      let settled = false;
+      const finishLoad = (enabledVal, compactVal) => {
+        if (settled) return;
+        settled = true;
+        applyPillDisplaySettings({ enabled: enabledVal !== false, compact: Boolean(compactVal) });
+        pillDisplayLoaded = true;
+        if (!pillDragState) {
+          syncPillVisibility();
+        }
+      };
+
+      if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
+        try {
+          chrome.storage.sync.get(
+            { [PILL_ENABLED_STORAGE_KEY]: true, [PILL_COMPACT_STORAGE_KEY]: false },
+            (res) => {
+              if (chrome.runtime?.lastError) {
+                finishLoad(true, false);
+                return;
+              }
+              finishLoad(res?.[PILL_ENABLED_STORAGE_KEY], res?.[PILL_COMPACT_STORAGE_KEY]);
+            }
+          );
+          return;
+        } catch (_) {
+          finishLoad(true, false);
+          return;
+        }
+      }
+      finishLoad(true, false);
+    }
+
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName === 'local' && Object.prototype.hasOwnProperty.call(changes, PILL_POS_STORAGE_KEY)) {
@@ -775,8 +820,37 @@
             syncPillVisibility();
           }
         }
+        if (areaName === 'sync') {
+          let displayChanged = false;
+          if (Object.prototype.hasOwnProperty.call(changes, PILL_ENABLED_STORAGE_KEY)) {
+            applyPillDisplaySettings({ enabled: changes[PILL_ENABLED_STORAGE_KEY].newValue });
+            displayChanged = true;
+          }
+          if (Object.prototype.hasOwnProperty.call(changes, PILL_COMPACT_STORAGE_KEY)) {
+            applyPillDisplaySettings({ compact: changes[PILL_COMPACT_STORAGE_KEY].newValue });
+            displayChanged = true;
+          }
+          if (displayChanged) {
+            pillDisplayLoaded = true;
+            if (!pillDragState) {
+              syncPillVisibility();
+            }
+          }
+        }
       });
     }
+
+    window.addEventListener('bb:pill-display-setting', (event) => {
+      const detail = event?.detail || {};
+      applyPillDisplaySettings({
+        enabled: detail.enabled,
+        compact: detail.compact
+      });
+      pillDisplayLoaded = true;
+      if (!pillDragState) {
+        syncPillVisibility();
+      }
+    });
 
     window.addEventListener('resize', () => {
       if (pillPositionLoaded && !pillDragState) {
@@ -790,7 +864,6 @@
 
     pillBtn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if (e.target.closest('.bb-unread-wall-pill-dismiss')) return;
       const rect = pillBtn.getBoundingClientRect();
       const inlineLeft = parseFloat(pillBtn.style.left);
       const inlineTop = parseFloat(pillBtn.style.top);
@@ -974,7 +1047,6 @@
     let consumedBadgeSignature = null;
     let cachedWallItems = [];
     let cachedLastIndex = 0;
-    let cachedDismissed = false;
     let topOverscrollTimer = null;
     let bottomOverscrollTimer = null;
     let lastWheelSwitchAt = 0;
@@ -1034,7 +1106,7 @@
     function saveWallCache() {
       if (!wallOwner) return;
       try {
-        if (cachedWallItems.length === 0 || cachedDismissed) {
+        if (cachedWallItems.length === 0) {
           sessionStorage.removeItem(WALL_CACHE_KEY);
           return;
         }
@@ -1057,7 +1129,6 @@
         if (Array.isArray(parsed.items) && parsed.items.length > 0) {
           cachedWallItems = parsed.items.slice(0, WALL_CACHE_MAX_ITEMS).map(normalizeCachedWallItem).filter(Boolean);
           cachedLastIndex = Math.max(0, Math.min(cachedWallItems.length - 1, Number(parsed.lastIndex) || 0));
-          cachedDismissed = false;
         }
       } catch (_) {}
     }
@@ -1085,7 +1156,6 @@
       wallOwner = uid;
       cachedWallItems = [];
       cachedLastIndex = 0;
-      cachedDismissed = false;
       consumedBadgeSignature = null;
       closeWall();
       if (uid) {
@@ -1130,7 +1200,7 @@
     }
 
     function revealPillIfReady() {
-      if (wallOpen || !pillPositionLoaded) {
+      if (wallOpen || !pillEnabled || !pillPositionLoaded || !pillDisplayLoaded) {
         pillBtn.classList.remove('bb-visible');
         return;
       }
@@ -1150,20 +1220,27 @@
         consumedBadgeSignature = null;
       } else if (resetConsumed) {
         consumedBadgeSignature = null;
-        cachedDismissed = false;
+      }
+
+      if (!pillEnabled) {
+        pillBtn.classList.remove('bb-visible');
+        return;
       }
 
       if (state.hasUnread && (consumedBadgeSignature === null || consumedBadgeSignature !== state.signature)) {
         pillBtn.classList.remove('bb-unread-wall-pill--recent');
-        pillTextEl.textContent = `有 ${state.countText} 則未讀通知`;
+        pillTextEl.textContent = pillCompactMode ? `${state.countText} 則` : `有 ${state.countText} 則未讀通知`;
+        pillBtn.setAttribute('title', `有 ${state.countText} 則未讀通知`);
         pillBtn.setAttribute('aria-label', `開啟未讀通知動態牆（有 ${state.countText} 則未讀通知）`);
         revealPillIfReady();
         return;
       }
 
-      if (wallOwner && cachedWallItems.length > 0 && !cachedDismissed) {
+      if (wallOwner && cachedWallItems.length > 0) {
         pillBtn.classList.add('bb-unread-wall-pill--recent');
-        pillTextEl.textContent = `最近通知 (${cachedLastIndex + 1}/${cachedWallItems.length})`;
+        const idxText = `${cachedLastIndex + 1}/${cachedWallItems.length}`;
+        pillTextEl.textContent = pillCompactMode ? idxText : `最近通知 (${idxText})`;
+        pillBtn.setAttribute('title', `最近通知 (${idxText})`);
         pillBtn.setAttribute('aria-label', `重新開啟最近通知（第 ${cachedLastIndex + 1} / ${cachedWallItems.length} 則）`);
         revealPillIfReady();
         return;
@@ -1215,9 +1292,6 @@
       }
       cachedWallItems = Array.from(byKey.values()).slice(0, WALL_CACHE_MAX_ITEMS);
       cachedLastIndex = 0;
-      if (cachedWallItems.length > 0) {
-        cachedDismissed = false;
-      }
       saveWallCache();
       if (wallSyncChannel && cachedWallItems.length > 0) {
         try {
@@ -1292,9 +1366,6 @@
 
       cachedWallItems = nextItems;
       cachedLastIndex = 0;
-      if (hasNewDomItem) {
-        cachedDismissed = false;
-      }
       saveWallCache();
       syncPillVisibility();
     }
@@ -1322,6 +1393,7 @@
 
     try { sessionStorage.removeItem('bb_unread_wall_cache_v1'); } catch (_) {}
     loadPillPosition();
+    loadPillDisplaySettings();
     refreshWallOwner();
     if (!wallOwner && document.readyState === 'complete') loadWallCache();
     window.addEventListener('load', () => {
@@ -2726,7 +2798,7 @@
       );
       if (singleDialogClose) singleDialogClose.click();
 
-      const useCachedResume = wallOwner && !forceFetch && !hasFreshUnreadToFetch() && cachedWallItems.length > 0 && !cachedDismissed;
+      const useCachedResume = wallOwner && !forceFetch && !hasFreshUnreadToFetch() && cachedWallItems.length > 0;
       const badgeState = readUnreadBadgeState();
       if (replyOpen) {
         closeReplyPane({ instant: true });
@@ -2804,24 +2876,6 @@
     }
 
     // --- Event bindings ---
-    pillDismissEl.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      cachedDismissed = true;
-      saveWallCache();
-      syncPillVisibility();
-    });
-
-    pillDismissEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-        cachedDismissed = true;
-        saveWallCache();
-        syncPillVisibility();
-      }
-    });
-
     pillBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -2833,7 +2887,6 @@
         }
         return;
       }
-      if (e.target.closest('.bb-unread-wall-pill-dismiss')) return;
       void openWall();
     });
 
@@ -3012,6 +3065,7 @@
   }
 
   function initNoticeModules() {
+    S.initCommentCharCounter?.();
     if (!initNoticePreviewDialog()) {
       const obs = new MutationObserver(() => {
         if (initNoticePreviewDialog()) {

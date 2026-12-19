@@ -7,20 +7,48 @@ const KEYS = {
   enabled: 'bb_enabled',
   autoPager: 'bb_auto_pager',
   noticePreview: 'bb_notice_preview',
-  myPostsLastFloor: 'bb_my_posts_last_floor'
+  myPostsLastFloor: 'bb_my_posts_last_floor',
+  pillEnabled: 'bb_pill_enabled',
+  pillCompact: 'bb_pill_compact'
 };
 
 const ACTIVE_TAB_STORAGE_KEY = 'bb_popup_active_tab';
 const TAB_IDS = ['general', 'blacklist', 'uploader'];
+
+const AD_SETTINGS_KEY = 'bb_asset_drawer_settings';
+const AD_DEFAULT_SETTINGS = Object.freeze({
+  enabled: true,
+  hideNativeCommentBtns: false,
+  recentStickerLimit: 32
+});
+
+function normalizeAdSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const limitNum = Number(src.recentStickerLimit);
+  const clamped = Number.isFinite(limitNum) ? Math.min(72, Math.max(16, Math.round(limitNum))) : 32;
+  return {
+    enabled: src.enabled !== false,
+    hideNativeCommentBtns: Boolean(src.hideNativeCommentBtns),
+    recentStickerLimit: clamped
+  };
+}
 
 const versionPill = document.getElementById('versionPill');
 const masterToggle = document.getElementById('masterToggle');
 const autoPagerToggle = document.getElementById('autoPagerToggle');
 const noticePreviewToggle = document.getElementById('noticePreviewToggle');
 const myPostsLastFloorToggle = document.getElementById('myPostsLastFloorToggle');
+const pillEnabledToggle = document.getElementById('pillEnabledToggle');
+const pillSubSettings = document.getElementById('pillSubSettings');
+const pillCompactToggle = document.getElementById('pillCompactToggle');
 const subSettingsSection = document.getElementById('subSettingsSection');
 const blacklistSection = document.getElementById('blacklistSection');
 const uploaderSection = document.getElementById('uploaderSection');
+const assetDrawerSection = document.getElementById('assetDrawerSection');
+const adEnabledToggle = document.getElementById('adEnabledToggle');
+const adSubSettings = document.getElementById('adSubSettings');
+const adHideNativeCommentToggle = document.getElementById('adHideNativeCommentToggle');
+const adRecentLimitInput = document.getElementById('adRecentLimitInput');
 const reloadBanner = document.getElementById('reloadBanner');
 const reloadBtn = document.getElementById('reloadBtn');
 
@@ -70,6 +98,7 @@ let initialEnabled = true;
 let blkSettings = { ...BLK_CORE.DEFAULT_SETTINGS };
 let blkCacheSnapshot = {};
 let imgSettings = { ...(IMG_CORE?.DEFAULT_SETTINGS || { enabled: true }) };
+let adSettings = { ...AD_DEFAULT_SETTINGS };
 let imgHistorySnapshot = [];
 let cacheStatusTimer = null;
 
@@ -127,6 +156,21 @@ function syncSubSettingsDisabled(enabled) {
   subSettingsSection?.classList.toggle('is-disabled', !enabled);
   blacklistSection?.classList.toggle('is-disabled', !enabled);
   uploaderSection?.classList.toggle('is-disabled', !enabled);
+  assetDrawerSection?.classList.toggle('is-disabled', !enabled);
+}
+
+function renderAdSettings(nextSettings) {
+  adSettings = normalizeAdSettings(nextSettings);
+  if (adEnabledToggle) adEnabledToggle.checked = adSettings.enabled;
+  if (adHideNativeCommentToggle) adHideNativeCommentToggle.checked = adSettings.hideNativeCommentBtns;
+  if (adRecentLimitInput) adRecentLimitInput.value = String(adSettings.recentStickerLimit);
+  if (adSubSettings) adSubSettings.hidden = !adSettings.enabled;
+}
+
+function saveAdSettings(patch) {
+  const next = normalizeAdSettings({ ...adSettings, ...patch });
+  renderAdSettings(next);
+  chrome.storage.sync.set({ [AD_SETTINGS_KEY]: next });
 }
 
 function renderBlacklistSettings(nextSettings) {
@@ -513,7 +557,10 @@ chrome.storage.sync.get(
     [KEYS.autoPager]: true,
     [KEYS.noticePreview]: true,
     [KEYS.myPostsLastFloor]: true,
+    [KEYS.pillEnabled]: true,
+    [KEYS.pillCompact]: false,
     [BLK_CORE.SETTINGS_KEY]: BLK_CORE.DEFAULT_SETTINGS,
+    [AD_SETTINGS_KEY]: AD_DEFAULT_SETTINGS,
     ...(IMG_CORE ? { [IMG_CORE.SETTINGS_KEY]: IMG_CORE.DEFAULT_SETTINGS } : {})
   },
   (res) => {
@@ -522,8 +569,13 @@ chrome.storage.sync.get(
     autoPagerToggle.checked = res[KEYS.autoPager] !== false;
     noticePreviewToggle.checked = res[KEYS.noticePreview] !== false;
     myPostsLastFloorToggle.checked = res[KEYS.myPostsLastFloor] !== false;
+    const pillEnabled = res[KEYS.pillEnabled] !== false;
+    if (pillEnabledToggle) pillEnabledToggle.checked = pillEnabled;
+    if (pillSubSettings) pillSubSettings.hidden = !pillEnabled;
+    if (pillCompactToggle) pillCompactToggle.checked = Boolean(res[KEYS.pillCompact]);
     syncSubSettingsDisabled(initialEnabled);
     renderBlacklistSettings(res[BLK_CORE.SETTINGS_KEY]);
+    renderAdSettings(res[AD_SETTINGS_KEY]);
     if (IMG_CORE) {
       renderImageUploaderSettings(res[IMG_CORE.SETTINGS_KEY]);
     }
@@ -623,6 +675,17 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'sync' && IMG_CORE && changes[IMG_CORE.SETTINGS_KEY]) {
     renderImageUploaderSettings(changes[IMG_CORE.SETTINGS_KEY].newValue);
   }
+  if (areaName === 'sync' && changes[AD_SETTINGS_KEY]) {
+    renderAdSettings(changes[AD_SETTINGS_KEY].newValue);
+  }
+  if (areaName === 'sync' && changes[KEYS.pillEnabled]) {
+    const nextPillEnabled = changes[KEYS.pillEnabled].newValue !== false;
+    if (pillEnabledToggle) pillEnabledToggle.checked = nextPillEnabled;
+    if (pillSubSettings) pillSubSettings.hidden = !nextPillEnabled;
+  }
+  if (areaName === 'sync' && changes[KEYS.pillCompact] && pillCompactToggle) {
+    pillCompactToggle.checked = Boolean(changes[KEYS.pillCompact].newValue);
+  }
 });
 
 void checkActiveTabLoginState();
@@ -648,6 +711,16 @@ noticePreviewToggle.addEventListener('change', () => {
 
 myPostsLastFloorToggle.addEventListener('change', () => {
   chrome.storage.sync.set({ [KEYS.myPostsLastFloor]: myPostsLastFloorToggle.checked });
+});
+
+pillEnabledToggle?.addEventListener('change', () => {
+  const nextEnabled = pillEnabledToggle.checked;
+  if (pillSubSettings) pillSubSettings.hidden = !nextEnabled;
+  chrome.storage.sync.set({ [KEYS.pillEnabled]: nextEnabled });
+});
+
+pillCompactToggle?.addEventListener('change', () => {
+  chrome.storage.sync.set({ [KEYS.pillCompact]: pillCompactToggle.checked });
 });
 
 blkEnabledToggle?.addEventListener('change', () => {
@@ -677,6 +750,21 @@ blkDebugToggle?.addEventListener('change', () => {
 imgUploaderToggle?.addEventListener('change', () => {
   saveImageUploaderSettings({ enabled: imgUploaderToggle.checked });
 });
+
+adEnabledToggle?.addEventListener('change', () => {
+  saveAdSettings({ enabled: adEnabledToggle.checked });
+});
+
+adHideNativeCommentToggle?.addEventListener('change', () => {
+  saveAdSettings({ hideNativeCommentBtns: adHideNativeCommentToggle.checked });
+});
+
+const commitRecentLimit = () => {
+  if (!adRecentLimitInput) return;
+  saveAdSettings({ recentStickerLimit: adRecentLimitInput.value });
+};
+adRecentLimitInput?.addEventListener('change', commitRecentLimit);
+adRecentLimitInput?.addEventListener('blur', commitRecentLimit);
 
 openImgHistoryBtn?.addEventListener('click', async () => {
   const tab = await getActiveBahamutTab({ forumOnly: true });
