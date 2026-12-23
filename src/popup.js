@@ -22,6 +22,57 @@ const AD_DEFAULT_SETTINGS = Object.freeze({
   recentStickerLimit: 32
 });
 
+const SOUND_SETTINGS_KEY = 'bb_notice_sound_settings';
+const SOUND_CUSTOM_KEY = 'bb_notice_sound_custom_v1';
+const SOUND_MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB raw file limit (~2.7 MB base64 in chrome.storage.local)
+const SOUND_ALLOWED_EXT_RE = /\.(?:mp3|wav|ogg|oga|m4a|aac|flac|webm|opus|mp4)$/i;
+const SOUND_DEFAULT_SETTINGS = Object.freeze({
+  enabled: false,
+  threshold: 1,
+  volume: 70
+});
+
+function normalizeSoundSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const thresholdNum = Number(src.threshold);
+  const threshold = Number.isFinite(thresholdNum)
+    ? Math.min(99, Math.max(1, Math.round(thresholdNum)))
+    : SOUND_DEFAULT_SETTINGS.threshold;
+  const volumeNum = Number(src.volume);
+  const volume = Number.isFinite(volumeNum)
+    ? Math.min(100, Math.max(0, Math.round(volumeNum)))
+    : SOUND_DEFAULT_SETTINGS.volume;
+  return {
+    enabled: Boolean(src.enabled),
+    threshold,
+    volume
+  };
+}
+
+function normalizeCustomSoundRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl.trim() : '';
+  if (!/^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9=._+-]+)*;base64,[a-z0-9+/=\s]+$/i.test(dataUrl)) {
+    return null;
+  }
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 120) : '自訂音效';
+  const size = Number.isFinite(Number(raw.size)) && Number(raw.size) > 0 ? Math.round(Number(raw.size)) : 0;
+  return {
+    name,
+    size,
+    type: typeof raw.type === 'string' ? raw.type : '',
+    dataUrl,
+    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : Date.now()
+  };
+}
+
+function formatAudioFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function normalizeAdSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const limitNum = Number(src.recentStickerLimit);
@@ -42,6 +93,18 @@ const pillEnabledToggle = document.getElementById('pillEnabledToggle');
 const pillSubSettings = document.getElementById('pillSubSettings');
 const pillCompactToggle = document.getElementById('pillCompactToggle');
 const subSettingsSection = document.getElementById('subSettingsSection');
+const noticeSoundSection = document.getElementById('noticeSoundSection');
+const noticeSoundEnabledToggle = document.getElementById('noticeSoundEnabledToggle');
+const noticeSoundSubSettings = document.getElementById('noticeSoundSubSettings');
+const noticeSoundFileLabel = document.getElementById('noticeSoundFileLabel');
+const noticeSoundFileInput = document.getElementById('noticeSoundFileInput');
+const noticeSoundChooseBtn = document.getElementById('noticeSoundChooseBtn');
+const noticeSoundResetBtn = document.getElementById('noticeSoundResetBtn');
+const noticeSoundTestBtn = document.getElementById('noticeSoundTestBtn');
+const noticeSoundStatus = document.getElementById('noticeSoundStatus');
+const noticeSoundThresholdInput = document.getElementById('noticeSoundThresholdInput');
+const noticeSoundVolumeInput = document.getElementById('noticeSoundVolumeInput');
+const noticeSoundVolumeVal = document.getElementById('noticeSoundVolumeVal');
 const blacklistSection = document.getElementById('blacklistSection');
 const uploaderSection = document.getElementById('uploaderSection');
 const assetDrawerSection = document.getElementById('assetDrawerSection');
@@ -99,6 +162,10 @@ let blkSettings = { ...BLK_CORE.DEFAULT_SETTINGS };
 let blkCacheSnapshot = {};
 let imgSettings = { ...(IMG_CORE?.DEFAULT_SETTINGS || { enabled: true }) };
 let adSettings = { ...AD_DEFAULT_SETTINGS };
+let soundSettings = { ...SOUND_DEFAULT_SETTINGS };
+let customSoundSnapshot = null;
+let soundStatusTimer = null;
+let activePreviewCleanup = null;
 let imgHistorySnapshot = [];
 let cacheStatusTimer = null;
 
@@ -154,9 +221,303 @@ tabButtons.forEach((btn, idx) => {
 
 function syncSubSettingsDisabled(enabled) {
   subSettingsSection?.classList.toggle('is-disabled', !enabled);
+  noticeSoundSection?.classList.toggle('is-disabled', !enabled);
   blacklistSection?.classList.toggle('is-disabled', !enabled);
   uploaderSection?.classList.toggle('is-disabled', !enabled);
   assetDrawerSection?.classList.toggle('is-disabled', !enabled);
+}
+
+function showSoundStatus(message, { isError = false, duration = 3200 } = {}) {
+  if (!noticeSoundStatus) return;
+  noticeSoundStatus.textContent = message;
+  noticeSoundStatus.classList.toggle('is-error', Boolean(isError));
+  if (soundStatusTimer) clearTimeout(soundStatusTimer);
+  if (message && duration > 0) {
+    soundStatusTimer = setTimeout(() => {
+      noticeSoundStatus.textContent = '';
+      noticeSoundStatus.classList.remove('is-error');
+      soundStatusTimer = null;
+    }, duration);
+  }
+}
+
+function renderSoundSettings(nextSettings) {
+  soundSettings = normalizeSoundSettings(nextSettings);
+  if (noticeSoundEnabledToggle) noticeSoundEnabledToggle.checked = soundSettings.enabled;
+  if (noticeSoundSubSettings) noticeSoundSubSettings.hidden = !soundSettings.enabled;
+  if (noticeSoundThresholdInput) noticeSoundThresholdInput.value = String(soundSettings.threshold);
+  if (noticeSoundVolumeInput) noticeSoundVolumeInput.value = String(soundSettings.volume);
+  if (noticeSoundVolumeVal) noticeSoundVolumeVal.textContent = `${soundSettings.volume}%`;
+}
+
+function saveSoundSettings(patch) {
+  const next = normalizeSoundSettings({ ...soundSettings, ...patch });
+  renderSoundSettings(next);
+  chrome.storage.sync.set({ [SOUND_SETTINGS_KEY]: next });
+}
+
+function renderCustomSoundMeta(record) {
+  customSoundSnapshot = normalizeCustomSoundRecord(record);
+  if (noticeSoundFileLabel) {
+    if (customSoundSnapshot) {
+      const sizeStr = formatAudioFileSize(customSoundSnapshot.size);
+      const label = sizeStr ? `${customSoundSnapshot.name} (${sizeStr})` : customSoundSnapshot.name;
+      noticeSoundFileLabel.textContent = label;
+      noticeSoundFileLabel.title = label;
+    } else {
+      noticeSoundFileLabel.textContent = '內建預設提示音';
+      noticeSoundFileLabel.title = '內建預設提示音';
+    }
+  }
+  if (noticeSoundResetBtn) {
+    noticeSoundResetBtn.disabled = !customSoundSnapshot;
+  }
+}
+
+function stopActiveSoundPreview() {
+  if (typeof activePreviewCleanup === 'function') {
+    const fn = activePreviewCleanup;
+    activePreviewCleanup = null;
+    fn();
+  }
+  if (noticeSoundTestBtn) {
+    noticeSoundTestBtn.textContent = '試聽';
+    noticeSoundTestBtn.classList.remove('is-playing');
+  }
+}
+
+function playDefaultChimePreview(volumePercent, onEnded) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) {
+    onEnded?.(new Error('AudioContext unavailable'));
+    return () => {};
+  }
+  const gainScale = Math.min(1, Math.max(0, Number(volumePercent) / 100));
+  let ctx = null;
+  let endTimer = null;
+  let stopped = false;
+
+  const cleanup = () => {
+    if (stopped) return;
+    stopped = true;
+    if (endTimer) {
+      clearTimeout(endTimer);
+      endTimer = null;
+    }
+    if (ctx) {
+      const c = ctx;
+      ctx = null;
+      c.close().catch(() => {});
+    }
+  };
+
+  try {
+    ctx = new AudioCtx();
+    const now = ctx.currentTime + 0.015;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.32 * gainScale, now);
+    master.connect(ctx.destination);
+
+    const scheduleNote = (freq, startOffset, duration, type, peak) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.linearRampToValueAtTime(peak, now + startOffset + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    scheduleNote(880, 0, 0.22, 'sine', 0.9);
+    scheduleNote(1760, 0, 0.14, 'triangle', 0.18);
+    scheduleNote(1318.51, 0.095, 0.36, 'sine', 1.0);
+    scheduleNote(2637.02, 0.095, 0.2, 'triangle', 0.14);
+
+    const resumePromise = ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
+    Promise.resolve(resumePromise).catch(() => {});
+
+    endTimer = setTimeout(() => {
+      cleanup();
+      onEnded?.(null);
+    }, 520);
+  } catch (err) {
+    cleanup();
+    onEnded?.(err);
+  }
+
+  return cleanup;
+}
+
+function playSoundPreview() {
+  if (activePreviewCleanup) {
+    stopActiveSoundPreview();
+    return;
+  }
+  if (soundSettings.volume <= 0) {
+    showSoundStatus('目前音量為 0%，請先調高音量再試聽', { isError: true });
+    return;
+  }
+
+  if (noticeSoundTestBtn) {
+    noticeSoundTestBtn.textContent = '停止';
+    noticeSoundTestBtn.classList.add('is-playing');
+  }
+
+  const finish = (err) => {
+    stopActiveSoundPreview();
+    if (err) {
+      showSoundStatus('音效播放失敗，請確認檔案格式或重新選擇', { isError: true });
+    }
+  };
+
+  if (customSoundSnapshot?.dataUrl) {
+    const audio = new Audio(customSoundSnapshot.dataUrl);
+    audio.volume = Math.min(1, Math.max(0, soundSettings.volume / 100));
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch (_) {}
+    };
+    activePreviewCleanup = cleanup;
+    audio.onended = () => finish(null);
+    audio.onerror = () => finish(new Error('Audio element error'));
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch((err) => {
+        if (!done) finish(err);
+      });
+    }
+    return;
+  }
+
+  activePreviewCleanup = playDefaultChimePreview(soundSettings.volume, finish);
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('FileReader error'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function verifyAudioPlayable(dataUrl) {
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      audio.onloadedmetadata = null;
+      audio.oncanplay = null;
+      audio.onerror = null;
+      audio.src = '';
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), 4000);
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => done(true);
+    audio.oncanplay = () => done(true);
+    audio.onerror = () => done(false);
+    audio.src = dataUrl;
+  });
+}
+
+async function handleCustomSoundFileSelected(file) {
+  if (!file) return;
+  stopActiveSoundPreview();
+
+  if (!file.size || file.size <= 0) {
+    showSoundStatus('檔案為空，請選擇有效的音效檔', { isError: true });
+    return;
+  }
+  if (file.size > SOUND_MAX_FILE_BYTES) {
+    showSoundStatus(`檔案過大（${formatAudioFileSize(file.size)}，上限 2 MB）`, { isError: true });
+    return;
+  }
+  const hasAudioMime = typeof file.type === 'string' && file.type.toLowerCase().startsWith('audio/');
+  const hasAudioExt = SOUND_ALLOWED_EXT_RE.test(file.name || '');
+  if (!hasAudioMime && !hasAudioExt) {
+    showSoundStatus('不支援的檔案格式，請選擇音訊檔（MP3 / WAV / OGG / M4A）', { isError: true });
+    return;
+  }
+
+  showSoundStatus('正在驗證音效檔案…', { duration: 0 });
+
+  let dataUrl = '';
+  try {
+    dataUrl = await readFileAsDataUrl(file);
+  } catch (_) {
+    showSoundStatus('讀取檔案失敗，請重試', { isError: true });
+    return;
+  }
+
+  // Ensure data URL MIME starts with audio/ even when OS omitted file.type
+  if (!/^data:audio\//i.test(dataUrl)) {
+    const ext = (file.name || '').split('.').pop()?.toLowerCase() || '';
+    const mimeMap = {
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      oga: 'audio/ogg',
+      m4a: 'audio/mp4',
+      aac: 'audio/aac',
+      flac: 'audio/flac',
+      webm: 'audio/webm',
+      opus: 'audio/opus',
+      mp4: 'audio/mp4'
+    };
+    const inferredMime = mimeMap[ext];
+    if (inferredMime && /^data:[^;]*;base64,/i.test(dataUrl)) {
+      dataUrl = dataUrl.replace(/^data:[^;]*;base64,/i, `data:${inferredMime};base64,`);
+    }
+  }
+
+  const normalized = normalizeCustomSoundRecord({
+    name: file.name,
+    size: file.size,
+    type: file.type || '',
+    dataUrl,
+    updatedAt: Date.now()
+  });
+  if (!normalized) {
+    showSoundStatus('無法解析此音訊檔案，請確認格式正確', { isError: true });
+    return;
+  }
+
+  const playable = await verifyAudioPlayable(normalized.dataUrl);
+  if (!playable) {
+    showSoundStatus('無法播放此音訊檔案，請選擇其他有效的音效檔', { isError: true });
+    return;
+  }
+
+  try {
+    await new Promise((resolve, reject) => {
+      chrome.storage.local.set({ [SOUND_CUSTOM_KEY]: normalized }, () => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+        } else {
+          resolve();
+        }
+      });
+    });
+    renderCustomSoundMeta(normalized);
+    showSoundStatus(`已套用自訂音效（${formatAudioFileSize(normalized.size)}）`);
+  } catch (_) {
+    showSoundStatus('本機儲存空間不足，無法儲存此音效檔', { isError: true });
+  }
 }
 
 function renderAdSettings(nextSettings) {
@@ -561,6 +922,7 @@ chrome.storage.sync.get(
     [KEYS.pillCompact]: false,
     [BLK_CORE.SETTINGS_KEY]: BLK_CORE.DEFAULT_SETTINGS,
     [AD_SETTINGS_KEY]: AD_DEFAULT_SETTINGS,
+    [SOUND_SETTINGS_KEY]: SOUND_DEFAULT_SETTINGS,
     ...(IMG_CORE ? { [IMG_CORE.SETTINGS_KEY]: IMG_CORE.DEFAULT_SETTINGS } : {})
   },
   (res) => {
@@ -574,6 +936,7 @@ chrome.storage.sync.get(
     if (pillSubSettings) pillSubSettings.hidden = !pillEnabled;
     if (pillCompactToggle) pillCompactToggle.checked = Boolean(res[KEYS.pillCompact]);
     syncSubSettingsDisabled(initialEnabled);
+    renderSoundSettings(res[SOUND_SETTINGS_KEY]);
     renderBlacklistSettings(res[BLK_CORE.SETTINGS_KEY]);
     renderAdSettings(res[AD_SETTINGS_KEY]);
     if (IMG_CORE) {
@@ -581,6 +944,11 @@ chrome.storage.sync.get(
     }
   }
 );
+
+chrome.storage.local.get(SOUND_CUSTOM_KEY, (res) => {
+  if (chrome.runtime.lastError) return;
+  renderCustomSoundMeta(res?.[SOUND_CUSTOM_KEY]);
+});
 
 if (imgHistoryStore) {
   imgHistoryStore
@@ -669,6 +1037,12 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && IMG_CORE && changes[IMG_CORE.HISTORY_KEY]) {
     renderImageHistoryCount(changes[IMG_CORE.HISTORY_KEY].newValue);
   }
+  if (areaName === 'local' && changes[SOUND_CUSTOM_KEY]) {
+    renderCustomSoundMeta(changes[SOUND_CUSTOM_KEY].newValue);
+  }
+  if (areaName === 'sync' && changes[SOUND_SETTINGS_KEY]) {
+    renderSoundSettings(changes[SOUND_SETTINGS_KEY].newValue);
+  }
   if (areaName === 'sync' && changes[BLK_CORE.SETTINGS_KEY]) {
     renderBlacklistSettings(changes[BLK_CORE.SETTINGS_KEY].newValue);
   }
@@ -722,6 +1096,54 @@ pillEnabledToggle?.addEventListener('change', () => {
 pillCompactToggle?.addEventListener('change', () => {
   chrome.storage.sync.set({ [KEYS.pillCompact]: pillCompactToggle.checked });
 });
+
+noticeSoundEnabledToggle?.addEventListener('change', () => {
+  if (!noticeSoundEnabledToggle.checked) {
+    stopActiveSoundPreview();
+  }
+  saveSoundSettings({ enabled: noticeSoundEnabledToggle.checked });
+});
+
+noticeSoundChooseBtn?.addEventListener('click', () => {
+  noticeSoundFileInput?.click();
+});
+
+noticeSoundFileInput?.addEventListener('change', () => {
+  const file = noticeSoundFileInput.files?.[0] || null;
+  noticeSoundFileInput.value = '';
+  if (file) {
+    void handleCustomSoundFileSelected(file);
+  }
+});
+
+noticeSoundResetBtn?.addEventListener('click', () => {
+  stopActiveSoundPreview();
+  chrome.storage.local.remove(SOUND_CUSTOM_KEY, () => {
+    renderCustomSoundMeta(null);
+    showSoundStatus('已恢復內建預設提示音');
+  });
+});
+
+noticeSoundTestBtn?.addEventListener('click', () => {
+  playSoundPreview();
+});
+
+const commitSoundThreshold = () => {
+  if (!noticeSoundThresholdInput) return;
+  saveSoundSettings({ threshold: noticeSoundThresholdInput.value });
+};
+noticeSoundThresholdInput?.addEventListener('change', commitSoundThreshold);
+noticeSoundThresholdInput?.addEventListener('blur', commitSoundThreshold);
+
+noticeSoundVolumeInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(0, Math.round(Number(noticeSoundVolumeInput.value) || 0)));
+  if (noticeSoundVolumeVal) noticeSoundVolumeVal.textContent = `${val}%`;
+});
+noticeSoundVolumeInput?.addEventListener('change', () => {
+  saveSoundSettings({ volume: noticeSoundVolumeInput.value });
+});
+
+window.addEventListener('unload', stopActiveSoundPreview);
 
 blkEnabledToggle?.addEventListener('change', () => {
   saveBlacklistSettings({ enabled: blkEnabledToggle.checked });

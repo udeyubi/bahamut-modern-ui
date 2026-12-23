@@ -48,8 +48,14 @@
   padding: 0;
 }
 
+html {
+  overflow-x: hidden;
+}
+
 body {
   width: 356px;
+  max-width: 100%;
+  min-width: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   background: var(--bb-bg);
   color: var(--bb-text);
@@ -1060,4 +1066,114 @@ body {
   font-size: 11.5px;
   color: var(--bb-text-muted);
   font-weight: 500;
+}
+
+/* Notification Sound Settings Card */
+.bb-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bb-sound-file-block {
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: var(--bb-surface);
+}
+
+.bb-sound-file-block + .bb-row {
+  border-top: 1px solid var(--bb-divider);
+}
+
+.bb-sound-file-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bb-sound-current {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--bb-accent);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 224px;
+}
+
+.bb-sound-test-btn.is-playing {
+  border-color: var(--bb-accent);
+  background: var(--bb-accent-soft);
+  color: var(--bb-accent);
+}
+
+.bb-sound-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bb-sound-hint {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--bb-text-muted);
+}
+
+.bb-sound-status {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--bb-accent);
+}
+
+.bb-sound-status:empty {
+  display: none;
+}
+
+.bb-sound-status.is-error {
+  color: #dc2626;
+}
+
+@media (prefers-color-scheme: dark) {
+  .bb-sound-status.is-error {
+    color: #f87171;
+  }
+}
+
+.bb-sound-volume-row {
+  gap: 10px;
+}
+
+.bb-sound-volume-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bb-sound-range {
+  width: 116px;
+  height: 4px;
+  accent-color: var(--bb-accent);
+  cursor: pointer;
+}
+
+.bb-sound-volume-val {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--bb-text-secondary);
 }
