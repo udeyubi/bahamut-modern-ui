@@ -109,6 +109,17 @@
     const fallbackAvatar = sideAvatarImg?.getAttribute('data-src') || sideAvatarImg?.getAttribute('src') || '';
     const avatarUrl = buildSmallAvatarUrl(userid, fallbackAvatar);
 
+    // Ensure native #avatar_fpath<sn> inside hidden .c-section__side always has `src`
+    // populated; Bahamut's FORUM_homeBookmark() reads jQuery("#avatar_fpath"+sn).attr("src").replace(...)
+    // which throws TypeError when lazysizes skips display:none images.
+    if (sideAvatarImg && !sideAvatarImg.getAttribute('src')) {
+      const resolvedSideSrc = fallbackAvatar || avatarUrl;
+      if (resolvedSideSrc) {
+        sideAvatarImg.loading = 'lazy';
+        sideAvatarImg.setAttribute('src', resolvedSideSrc);
+      }
+    }
+
     const xHeader = document.createElement('div');
     xHeader.className = 'bb-x-header';
 
@@ -550,6 +561,30 @@
     return { forumC, sticker, bahaGifCss };
   }
 
+  function extractPdelConfigFromDoc(doc) {
+    if (!doc) return null;
+    for (const s of doc.querySelectorAll('script:not([src])')) {
+      const txt = s.textContent || '';
+      if (!txt.includes('function pdel')) continue;
+      const fnMatch = txt.match(/function\s+pdel\s*\([^)]*\)\s*\{([\s\S]*?)\}/);
+      if (!fnMatch) continue;
+      const body = fnMatch[1];
+      const argsMatch = body.match(
+        /var\s+args\s*=\s*(['"])([\s\S]*?)\1(?:\s*\+\s*sn\s*\+\s*(['"])([\s\S]*?)\3)?\s*;/
+      );
+      const delMatch = body.match(/delPost\s*\(\s*sn\s*,\s*args\s*,\s*(['"])([^'"]*)\1\s*\)/);
+      if (argsMatch && delMatch) {
+        return {
+          argsPrefix: argsMatch[2] || '',
+          argsSuffix: argsMatch[4] || '',
+          hasSnSlot: Boolean(argsMatch[3]),
+          cookieVal: delMatch[2] || ''
+        };
+      }
+    }
+    return null;
+  }
+
   // Shared circular UTF-8 byte-limit counter for all .reply-input textarea.content-edit
   // (works on B.php quick-preview/wall dialogs as well as C.php / Co.php)
   let commentCharCounterBound = false;
@@ -732,6 +767,7 @@
     escapeSelectorId,
     ensureCoTemplatesFromDoc,
     extractCoAssetUrls,
+    extractPdelConfigFromDoc,
     initCommentCharCounter
   };
 
