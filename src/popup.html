@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bahamut Modern UI</title>
   <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="update-checker.css" />
 </head>
 <body>
   <div class="bb-popup">
@@ -16,6 +17,9 @@
       </div>
       <span class="bb-popup-version" id="versionPill"></span>
     </header>
+
+    <!-- Version Tracker & Update Reminder Slot -->
+    <div id="bmui-update-slot"></div>
 
     <!-- Card Canvas (matches .bb-x-card layout) -->
     <main class="bb-popup-main">
@@ -414,5 +418,6 @@
   <script src="blacklist-core.js"></script>
   <script src="image-uploader-core.js"></script>
   <script src="popup.js"></script>
+  <script src="update-checker.js"></script>
 </body>
 </html>

@@ -1,8 +1,9 @@
 'use strict';
 
-importScripts('blacklist-core.js');
+importScripts('blacklist-core.js', 'update-checker.js');
 
 const BLK_CORE = globalThis.BahaBlacklistCore;
+const UPD_CORE = globalThis.BahaUpdateChecker;
 const ENABLED_KEY = 'bb_enabled';
 const SHOP_TIMEOUT_MS = 15000;
 
@@ -121,20 +122,123 @@ const CONTENT_SCRIPTS = [
 const SCRIPT_IDS = CONTENT_SCRIPTS.map((s) => s.id);
 
 let syncChain = Promise.resolve();
+let inFlightUpdateCheck = null;
 
-function updateBadge(enabled) {
-  if (enabled) {
-    chrome.action.setBadgeText({ text: '' });
+function getLocalManifestVersion() {
+  try {
+    return chrome.runtime.getManifest()?.version || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+async function getStoredUpdateState() {
+  const res = await chrome.storage.local.get(UPD_CORE.STORAGE_KEY);
+  return UPD_CORE.normalizeState(res?.[UPD_CORE.STORAGE_KEY]);
+}
+
+async function syncActionBadge(enabledOverride, updateStateOverride) {
+  let isEnabled;
+  if (typeof enabledOverride === 'boolean') {
+    isEnabled = enabledOverride;
   } else {
+    const res = await chrome.storage.sync.get({ [ENABLED_KEY]: true });
+    isEnabled = res[ENABLED_KEY] !== false;
+  }
+
+  if (!isEnabled) {
     chrome.action.setBadgeText({ text: 'OFF' });
     chrome.action.setBadgeBackgroundColor({ color: '#52525b' });
     chrome.action.setBadgeTextColor?.({ color: '#ffffff' });
+    return;
   }
+
+  const updateState = updateStateOverride || (await getStoredUpdateState());
+  if (UPD_CORE.isUpdateReminderActive(getLocalManifestVersion(), updateState)) {
+    chrome.action.setBadgeText({ text: 'NEW' });
+    chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
+    chrome.action.setBadgeTextColor?.({ color: '#ffffff' });
+  } else {
+    chrome.action.setBadgeText({ text: '' });
+  }
+}
+
+async function ensureUpdateAlarm() {
+  if (!chrome.alarms) return;
+  try {
+    const existing = await chrome.alarms.get(UPD_CORE.ALARM_NAME);
+    if (!existing) {
+      chrome.alarms.create(UPD_CORE.ALARM_NAME, {
+        delayInMinutes: UPD_CORE.ALARM_PERIOD_MINUTES,
+        periodInMinutes: UPD_CORE.ALARM_PERIOD_MINUTES
+      });
+    }
+  } catch (err) {
+    console.warn('[Bahamut Modern UI] Failed to register update alarm:', err);
+  }
+}
+
+async function checkUpdatesInBackground({ force = false } = {}) {
+  const localVersion = getLocalManifestVersion();
+  const prevState = await getStoredUpdateState();
+  const now = Date.now();
+
+  if (UPD_CORE.isRateLimited(prevState, now)) {
+    return { ok: true, localVersion, state: prevState, fromCache: true, skippedReason: 'rate_limited' };
+  }
+
+  if (!force && UPD_CORE.isCacheFresh(prevState, now)) {
+    return { ok: true, localVersion, state: prevState, fromCache: true, skippedReason: 'fresh_cache' };
+  }
+
+  if (
+    force &&
+    !prevState.lastError &&
+    prevState.checkedAt > 0 &&
+    now - prevState.checkedAt < UPD_CORE.MANUAL_COOLDOWN_MS
+  ) {
+    return { ok: true, localVersion, state: prevState, fromCache: true, skippedReason: 'cooldown' };
+  }
+
+  if (inFlightUpdateCheck) {
+    return inFlightUpdateCheck;
+  }
+
+  inFlightUpdateCheck = (async () => {
+    try {
+      const initialPrev = await getStoredUpdateState();
+      const checkNow = Date.now();
+      const condEtag =
+        initialPrev.source === 'release' && initialPrev.latestVersion ? initialPrev.etag : null;
+      const result = await UPD_CORE.fetchLatestRelease({ etag: condEtag, now: checkNow });
+      // Re-read storage after network await so concurrent dismiss actions are never overwritten
+      const latestPrev = await getStoredUpdateState();
+      const nextState = UPD_CORE.mergeCheckResult(latestPrev, result, checkNow);
+      await chrome.storage.local.set({ [UPD_CORE.STORAGE_KEY]: nextState });
+      await syncActionBadge(undefined, nextState);
+      return { ok: true, localVersion, state: nextState, fromCache: false };
+    } catch (err) {
+      return { ok: false, localVersion, state: prevState, error: String(err) };
+    } finally {
+      inFlightUpdateCheck = null;
+    }
+  })();
+
+  return inFlightUpdateCheck;
+}
+
+async function setDismissedUpdateVersion(versionOrNull) {
+  const prevState = await getStoredUpdateState();
+  const normalized = versionOrNull ? UPD_CORE.normalizeVersionTag(versionOrNull) : null;
+  const nextState = UPD_CORE.normalizeState({ ...prevState, dismissedVersion: normalized });
+  await chrome.storage.local.set({ [UPD_CORE.STORAGE_KEY]: nextState });
+  await syncActionBadge(undefined, nextState);
+  return { ok: true, localVersion: getLocalManifestVersion(), state: nextState };
 }
 
 async function applyEnabledState(enabled) {
   const isEnabled = enabled !== false;
-  updateBadge(isEnabled);
+  await syncActionBadge(isEnabled);
 
   const existing = await chrome.scripting.getRegisteredContentScripts({ ids: SCRIPT_IDS });
   const existingIds = existing.map((s) => s.id);
@@ -166,10 +270,20 @@ function syncFromStorage() {
 
 chrome.runtime.onInstalled.addListener(() => {
   syncFromStorage();
+  void ensureUpdateAlarm();
+  void checkUpdatesInBackground({ force: false });
 });
 
 chrome.runtime.onStartup.addListener(() => {
   syncFromStorage();
+  void ensureUpdateAlarm();
+  void checkUpdatesInBackground({ force: false });
+});
+
+chrome.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm?.name === UPD_CORE.ALARM_NAME) {
+    void checkUpdatesInBackground({ force: false });
+  }
 });
 
 let blkSettingsCache = { ...BLK_CORE.DEFAULT_SETTINGS };
@@ -355,9 +469,34 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'sync' && changes[BLK_CORE.SETTINGS_KEY]) {
     blkSettingsCache = BLK_CORE.normalizeSettings(changes[BLK_CORE.SETTINGS_KEY].newValue);
   }
+  if (areaName === 'local' && changes[UPD_CORE.STORAGE_KEY]) {
+    void syncActionBadge(undefined, UPD_CORE.normalizeState(changes[UPD_CORE.STORAGE_KEY].newValue));
+  }
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  const isPopupSender =
+    typeof _sender?.url === 'string' &&
+    _sender.url.startsWith(chrome.runtime.getURL('src/popup.html'));
+
+  if (msg?.type === 'bb:update-get-state' && isPopupSender) {
+    getStoredUpdateState()
+      .then((state) => sendResponse({ ok: true, localVersion: getLocalManifestVersion(), state }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+  if (msg?.type === 'bb:update-check' && isPopupSender) {
+    checkUpdatesInBackground({ force: Boolean(msg.force) })
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+  if (msg?.type === 'bb:update-dismiss' && isPopupSender) {
+    setDismissedUpdateVersion(msg.version ?? null)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
   if (msg?.type === 'bb:blk-import-shared' && _sender.url === chrome.runtime.getURL('src/popup.html')) {
     importSharedCache({ owner: msg.owner, revision: accountRevision })
       .then(sendResponse).catch(() => sendResponse({ ok: false }));
