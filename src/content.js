@@ -5,6 +5,10 @@
   const PAGER_INIT_ATTR = 'data-bb-autopager-init';
   const STORAGE_KEY = 'bb_auto_pager';
   const MY_POSTS_LAST_FLOOR_KEY = 'bb_my_posts_last_floor';
+  const SLIDE_TO_SEND_KEY = 'bb_slide_to_send';
+  const SLIDE_CONFIRM_MS = 500;
+  const SLIDE_TRIGGER_RATIO = 0.92;
+  const SLIDE_CANCEL_RATIO = 0.75;
   const MAX_GAP_PAGES_AFTER_POST = 5;
   const NAV_OFFSET = 96;
   let activePinStop = null;
@@ -149,6 +153,7 @@
       );
     }
 
+    const myUserId = resolveMyUserId();
     const activeFilterAuthor = (new URLSearchParams(location.search).get('s_author') || '').trim();
     if (activeFilterAuthor) {
       const allPostsUrl = buildAllPostsUrl();
@@ -166,7 +171,6 @@
         triggerBtn.insertAdjacentElement('afterend', viewAllBtn);
       }
     } else {
-      const myUserId = resolveMyUserId();
       const initialMyPostsUrl = buildMyPostsUrl(myUserId, true);
       if (initialMyPostsUrl && !quickTool.querySelector('.bb-my-posts-btn')) {
         const myPostsBtn = document.createElement('a');
@@ -198,12 +202,310 @@
 
     const sendBtn = quickReply.querySelector('input.btn--send');
     const originalSendLabel = sendBtn?.value || '送出';
+    let slideToSendCtrl = null;
+
+    function createSlideToSendControl(nativeSendBtn) {
+      if (!nativeSendBtn || !nativeSendBtn.parentElement) return null;
+
+      const bsnMatch = (nativeSendBtn.getAttribute('onclick') || '').match(/quickPost\([^,]+,[^,]+,\s*['"]?(\d+)['"]?\)/);
+      const bsnFromBtn = bsnMatch?.[1] || '';
+
+      const track = document.createElement('div');
+      track.className = 'bb-slide-send';
+      track.setAttribute('role', 'slider');
+      track.setAttribute('tabindex', '0');
+      track.setAttribute('aria-label', '向右滑動並按住 0.5 秒以送出回覆');
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      track.setAttribute('aria-valuenow', '0');
+      track.dataset.state = 'idle';
+      track.hidden = true;
+      track.innerHTML = `
+        <div class="bb-slide-send__fill" aria-hidden="true"></div>
+        <div class="bb-slide-send__confirm-bar" aria-hidden="true"></div>
+        <div class="bb-slide-send__label" aria-hidden="true">
+          <span class="bb-slide-send__label-text">右滑送出</span>
+          <span class="bb-slide-send__chevrons">
+            <span class="bb-slide-send__chev">›</span>
+            <span class="bb-slide-send__chev">›</span>
+          </span>
+        </div>
+        <div class="bb-slide-send__status" aria-live="polite"></div>
+        <div class="bb-slide-send__thumb" aria-hidden="true">
+          <svg class="bb-slide-send__ring" viewBox="0 0 36 36">
+            <circle class="bb-slide-send__ring-track" cx="18" cy="18" r="15.5"></circle>
+            <circle class="bb-slide-send__ring-fill" cx="18" cy="18" r="15.5"></circle>
+          </svg>
+          <svg class="bb-slide-send__icon bb-slide-send__icon--arrow" viewBox="0 0 24 24">
+            <path d="M5 12h12.5m-5-5.5L18 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+          <svg class="bb-slide-send__icon bb-slide-send__icon--check" viewBox="0 0 24 24">
+            <path d="M5.5 12.5l4.2 4.2L18.5 7.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+          <span class="bb-slide-send__spinner"></span>
+        </div>
+      `;
+
+      nativeSendBtn.insertAdjacentElement('afterend', track);
+
+      const thumb = track.querySelector('.bb-slide-send__thumb');
+      const statusEl = track.querySelector('.bb-slide-send__status');
+
+      let enabled = false;
+      let state = 'idle'; // 'idle' | 'dragging' | 'confirming' | 'confirmed' | 'submitting'
+      let activePointerId = null;
+      let activeKeyHold = null;
+      let startClientX = 0;
+      let startOffsetX = 0;
+      let currentX = 0;
+      let confirmTimer = null;
+      let snapTimer = null;
+
+      function getMaxTravel() {
+        const trackW = track.clientWidth || 202;
+        const thumbW = thumb.offsetWidth || 32;
+        return Math.max(1, trackW - thumbW - 4);
+      }
+
+      function applyProgress(px, maxTravel = getMaxTravel()) {
+        const clamped = Math.max(0, Math.min(maxTravel, px));
+        const ratio = clamped / maxTravel;
+        currentX = clamped;
+        track.style.setProperty('--bb-slide-x', `${clamped.toFixed(1)}px`);
+        track.style.setProperty('--bb-slide-p', ratio.toFixed(4));
+        track.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+        return ratio;
+      }
+
+      function clearConfirmTimer() {
+        if (confirmTimer) {
+          clearTimeout(confirmTimer);
+          confirmTimer = null;
+        }
+      }
+
+      function clearSnapTimer() {
+        if (snapTimer) {
+          clearTimeout(snapTimer);
+          snapTimer = null;
+        }
+      }
+
+      function setState(nextState, statusText = '') {
+        state = nextState;
+        track.dataset.state = nextState;
+        if (statusEl) statusEl.textContent = statusText;
+      }
+
+      function reset({ animate = true } = {}) {
+        clearConfirmTimer();
+        clearSnapTimer();
+        activePointerId = null;
+        activeKeyHold = null;
+        if (animate) {
+          track.dataset.snapping = '1';
+          snapTimer = setTimeout(() => {
+            delete track.dataset.snapping;
+            snapTimer = null;
+          }, 300);
+        } else {
+          delete track.dataset.snapping;
+        }
+        applyProgress(0);
+        setState('idle', '');
+      }
+
+      function startConfirmCountdown() {
+        if (state === 'confirming' || state === 'confirmed' || state === 'submitting') return;
+        const maxTravel = getMaxTravel();
+        delete track.dataset.snapping;
+        applyProgress(maxTravel, maxTravel);
+        setState('confirming', '按住確認…');
+
+        // Restart CSS animation cleanly
+        track.classList.remove('bb-slide-confirm-anim');
+        void track.offsetWidth;
+        track.classList.add('bb-slide-confirm-anim');
+
+        clearConfirmTimer();
+        confirmTimer = setTimeout(() => {
+          confirmTimer = null;
+          const stillHolding = activePointerId !== null || activeKeyHold !== null;
+          if (state !== 'confirming' || !stillHolding || !replySection.classList.contains('bb-open')) {
+            track.classList.remove('bb-slide-confirm-anim');
+            reset({ animate: true });
+            return;
+          }
+          track.classList.remove('bb-slide-confirm-anim');
+          setState('confirmed', '已確認');
+          window.dispatchEvent(new CustomEvent('bb:quick-post-direct', { detail: { bsn: bsnFromBtn } }));
+        }, SLIDE_CONFIRM_MS);
+      }
+
+      function cancelConfirmToDragging() {
+        clearConfirmTimer();
+        track.classList.remove('bb-slide-confirm-anim');
+        setState('dragging', '');
+      }
+
+      function setEnabled(nextEnabled) {
+        enabled = Boolean(nextEnabled);
+        nativeSendBtn.classList.toggle('bb-slide-send-hidden', enabled);
+        track.hidden = !enabled;
+        if (!enabled) {
+          track.classList.remove('bb-slide-confirm-anim');
+          reset({ animate: false });
+        }
+      }
+
+      function setSubmitting(submitting) {
+        if (submitting) {
+          clearConfirmTimer();
+          track.classList.remove('bb-slide-confirm-anim');
+          applyProgress(getMaxTravel());
+          setState('submitting', '送出中…');
+        } else if (state === 'submitting' || state === 'confirmed') {
+          track.classList.remove('bb-slide-confirm-anim');
+          reset({ animate: false });
+        }
+      }
+
+      track.addEventListener('pointerdown', (e) => {
+        if (!enabled || state === 'submitting' || state === 'confirmed') return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+        // Only start dragging from the thumb (prevents accidental clicks on the right side of the track)
+        const thumbRect = thumb.getBoundingClientRect();
+        const hitPadding = 10;
+        const inThumb =
+          e.clientX >= thumbRect.left - hitPadding &&
+          e.clientX <= thumbRect.right + hitPadding &&
+          e.clientY >= thumbRect.top - hitPadding &&
+          e.clientY <= thumbRect.bottom + hitPadding;
+        if (!inThumb) return;
+
+        e.preventDefault();
+        clearSnapTimer();
+        delete track.dataset.snapping;
+        activePointerId = e.pointerId;
+        startClientX = e.clientX;
+        startOffsetX = currentX;
+        setState('dragging', '');
+        try {
+          track.setPointerCapture(e.pointerId);
+        } catch (_) {}
+      });
+
+      track.addEventListener('pointermove', (e) => {
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
+        if (state !== 'dragging' && state !== 'confirming') return;
+
+        const maxTravel = getMaxTravel();
+        const nextX = startOffsetX + (e.clientX - startClientX);
+        const ratio = applyProgress(nextX, maxTravel);
+
+        if (state === 'dragging' && ratio >= SLIDE_TRIGGER_RATIO) {
+          startConfirmCountdown();
+        } else if (state === 'confirming' && ratio < SLIDE_CANCEL_RATIO) {
+          cancelConfirmToDragging();
+        }
+      });
+
+      const cancelPointerHold = (e) => {
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
+        try {
+          if (track.hasPointerCapture(e.pointerId)) {
+            track.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+        activePointerId = null;
+
+        // Releasing before the full 0.5s hold completes cancels and springs back (no post)
+        if (state === 'dragging' || state === 'confirming') {
+          track.classList.remove('bb-slide-confirm-anim');
+          reset({ animate: true });
+        }
+      };
+
+      track.addEventListener('pointerup', cancelPointerHold);
+      track.addEventListener('pointercancel', cancelPointerHold);
+
+      track.addEventListener('keydown', (e) => {
+        if (!enabled || state === 'submitting' || state === 'confirmed') return;
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (state === 'idle' && !e.repeat) {
+            activeKeyHold = e.key;
+            startConfirmCountdown();
+          }
+        } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+          if (state === 'confirming' || state === 'dragging') {
+            e.preventDefault();
+            e.stopPropagation();
+            track.classList.remove('bb-slide-confirm-anim');
+            reset({ animate: true });
+          }
+        }
+      });
+
+      track.addEventListener('keyup', (e) => {
+        if (activeKeyHold && e.key === activeKeyHold) {
+          activeKeyHold = null;
+          if (state === 'confirming') {
+            track.classList.remove('bb-slide-confirm-anim');
+            reset({ animate: true });
+          }
+        }
+      });
+
+      window.addEventListener('blur', () => {
+        if (state === 'dragging' || state === 'confirming') {
+          track.classList.remove('bb-slide-confirm-anim');
+          reset({ animate: false });
+        }
+      });
+
+      return {
+        setEnabled,
+        setSubmitting,
+        reset,
+        isConfirming: () => state === 'confirming',
+        cancelConfirm: () => {
+          if (state === 'confirming' || state === 'dragging') {
+            track.classList.remove('bb-slide-confirm-anim');
+            reset({ animate: true });
+            return true;
+          }
+          return false;
+        }
+      };
+    }
+
+    if (sendBtn) {
+      slideToSendCtrl = createSlideToSendControl(sendBtn);
+      if (slideToSendCtrl) {
+        if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
+          chrome.storage.sync.get({ [SLIDE_TO_SEND_KEY]: false }, (res) => {
+            slideToSendCtrl.setEnabled(Boolean(res[SLIDE_TO_SEND_KEY]));
+          });
+        }
+        if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+          chrome.storage.onChanged.addListener((changes, areaName) => {
+            if (areaName === 'sync' && changes[SLIDE_TO_SEND_KEY]) {
+              slideToSendCtrl.setEnabled(Boolean(changes[SLIDE_TO_SEND_KEY].newValue));
+            }
+          });
+        }
+      }
+    }
 
     function setSubmittingState(submitting) {
-      if (!sendBtn) return;
-      sendBtn.disabled = submitting;
-      sendBtn.classList.toggle('bb-submitting', submitting);
-      sendBtn.value = submitting ? '送出中…' : originalSendLabel;
+      if (sendBtn) {
+        sendBtn.disabled = submitting;
+        sendBtn.classList.toggle('bb-submitting', submitting);
+        sendBtn.value = submitting ? '送出中…' : originalSendLabel;
+      }
+      slideToSendCtrl?.setSubmitting(submitting);
     }
 
     function hasDraftContent() {
@@ -258,6 +560,7 @@
 
     function closeModal() {
       clearTimeout(focusRetryTimer);
+      slideToSendCtrl?.reset({ animate: false });
       replySection.classList.remove('bb-open');
       document.body.classList.remove('bb-reply-modal-open');
       const tplBox = quickReply.querySelector('#add-template_box');
@@ -287,6 +590,10 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
+        if (slideToSendCtrl?.cancelConfirm()) {
+          e.preventDefault();
+          return;
+        }
         closeModal();
       }
     });
@@ -319,6 +626,10 @@
 
     window.addEventListener('bb:post-failed', () => {
       setSubmittingState(false);
+    });
+
+    window.addEventListener('bb:post-validation-failed', () => {
+      slideToSendCtrl?.reset({ animate: true });
     });
 
     window.addEventListener('bb:post-succeeded', () => {

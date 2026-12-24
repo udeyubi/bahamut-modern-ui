@@ -573,6 +573,352 @@ section.c-section.bb-reply-modal input.btn--send.bb-submitting {
   cursor: wait !important;
 }
 
+section.c-section.bb-reply-modal input.btn--send.bb-slide-send-hidden {
+  display: none !important;
+}
+
+/* =========================================================
+   Quick Reply Slide-to-Send Control (0.5s Hold/Confirm)
+   ========================================================= */
+section.c-section.bb-reply-modal .bb-slide-send {
+  --bb-slide-x: 0px;
+  --bb-slide-p: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  width: 204px;
+  height: 38px;
+  border-radius: 19px;
+  background: #edf4f6;
+  border: 1px solid rgba(17, 126, 150, 0.24);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grab;
+  box-sizing: border-box;
+  transition: border-color 0.18s ease, box-shadow 0.22s ease, background-color 0.2s ease;
+}
+
+section.c-section.bb-reply-modal .bb-slide-send[hidden] {
+  display: none !important;
+}
+
+html[data-theme="dark"] section.c-section.bb-reply-modal .bb-slide-send {
+  background: #1c1d20;
+  border-color: rgba(84, 191, 189, 0.28);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.48);
+}
+
+section.c-section.bb-reply-modal .bb-slide-send:focus-visible {
+  outline: 2px solid #32b8c6;
+  outline-offset: 2px;
+}
+
+section.c-section.bb-reply-modal .bb-slide-send[data-state="dragging"] {
+  cursor: grabbing;
+  border-color: rgba(50, 184, 198, 0.65);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1), 0 0 0 2px rgba(50, 184, 198, 0.18);
+}
+
+section.c-section.bb-reply-modal .bb-slide-send[data-state="confirming"] {
+  cursor: grabbing;
+  border-color: #32b8c6;
+  box-shadow: 0 0 0 2px rgba(50, 184, 198, 0.3), 0 0 16px rgba(50, 184, 198, 0.32);
+}
+
+section.c-section.bb-reply-modal .bb-slide-send[data-state="confirmed"] {
+  cursor: default;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.32), 0 0 18px rgba(16, 185, 129, 0.42);
+}
+
+section.c-section.bb-reply-modal .bb-slide-send[data-state="submitting"] {
+  cursor: wait;
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+/* Teal progress fill behind thumb */
+.bb-slide-send__fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: calc(var(--bb-slide-x) + 34px);
+  border-radius: 19px;
+  background: linear-gradient(90deg, rgba(57, 152, 154, 0.22), rgba(84, 191, 189, 0.42));
+  opacity: calc(0.15 + var(--bb-slide-p) * 0.85);
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .bb-slide-send__fill {
+  background: linear-gradient(90deg, rgba(57, 152, 154, 0.3), rgba(84, 191, 189, 0.5));
+}
+
+.bb-slide-send[data-snapping="1"] .bb-slide-send__fill {
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+}
+
+/* 0.5s confirmation sweep bar */
+.bb-slide-send__confirm-bar {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #10b981, #32b8c6);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bb-slide-send.bb-slide-confirm-anim .bb-slide-send__confirm-bar {
+  opacity: 0.92;
+  animation: bb-slide-confirm-sweep 500ms linear forwards;
+}
+
+.bb-slide-send[data-state="confirmed"] .bb-slide-send__confirm-bar,
+.bb-slide-send[data-state="submitting"] .bb-slide-send__confirm-bar {
+  opacity: 0.95;
+  transform: scaleX(1);
+}
+
+@keyframes bb-slide-confirm-sweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Idle label + animated chevrons */
+.bb-slide-send__label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 22px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #117e96;
+  opacity: clamp(0, calc(1 - var(--bb-slide-p) * 1.45), 1);
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+html[data-theme="dark"] .bb-slide-send__label {
+  color: #7cd5d8;
+}
+
+.bb-slide-send[data-state="confirming"] .bb-slide-send__label,
+.bb-slide-send[data-state="confirmed"] .bb-slide-send__label,
+.bb-slide-send[data-state="submitting"] .bb-slide-send__label {
+  opacity: 0;
+}
+
+.bb-slide-send__chevrons {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.bb-slide-send__chev {
+  display: inline-block;
+  animation: bb-slide-chev-pulse 1.5s ease-in-out infinite;
+}
+
+.bb-slide-send__chev:nth-child(2) {
+  animation-delay: 0.22s;
+}
+
+@keyframes bb-slide-chev-pulse {
+  0%, 100% {
+    opacity: 0.32;
+    transform: translateX(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(3px);
+  }
+}
+
+/* Status label shown during 0.5s confirming / confirmed / submitting */
+.bb-slide-send__status {
+  position: absolute;
+  left: 16px;
+  right: 42px;
+  z-index: 2;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transform: translateY(3px);
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.bb-slide-send[data-state="confirming"] .bb-slide-send__status,
+.bb-slide-send[data-state="confirmed"] .bb-slide-send__status,
+.bb-slide-send[data-state="submitting"] .bb-slide-send__status {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Draggable circular thumb */
+.bb-slide-send__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 3;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #54bfbd 0%, #39989a 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(17, 126, 150, 0.38);
+  transform: translate3d(var(--bb-slide-x), 0, 0);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.bb-slide-send:hover .bb-slide-send__thumb {
+  box-shadow: 0 2px 10px rgba(50, 184, 198, 0.55);
+}
+
+.bb-slide-send[data-snapping="1"] .bb-slide-send__thumb {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bb-slide-send[data-state="dragging"] .bb-slide-send__thumb {
+  box-shadow: 0 3px 12px rgba(50, 184, 198, 0.6);
+}
+
+.bb-slide-send[data-state="confirmed"] .bb-slide-send__thumb {
+  background: linear-gradient(135deg, #34d399 0%, #059669 100%);
+  box-shadow: 0 2px 12px rgba(16, 185, 129, 0.65);
+}
+
+/* 0.5s Circular SVG Progress Ring around thumb */
+.bb-slide-send__ring {
+  position: absolute;
+  inset: -2px;
+  width: 36px;
+  height: 36px;
+  transform: rotate(-90deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bb-slide-send[data-state="confirming"] .bb-slide-send__ring {
+  opacity: 1;
+}
+
+.bb-slide-send__ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 2.5;
+}
+
+.bb-slide-send__ring-fill {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-dasharray: 97.4;
+  stroke-dashoffset: 97.4;
+}
+
+.bb-slide-send.bb-slide-confirm-anim .bb-slide-send__ring-fill {
+  animation: bb-slide-ring-fill 500ms linear forwards;
+}
+
+@keyframes bb-slide-ring-fill {
+  from {
+    stroke-dashoffset: 97.4;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Icons inside thumb */
+.bb-slide-send__icon {
+  width: 17px;
+  height: 17px;
+  position: absolute;
+  transition: opacity 0.14s ease, transform 0.18s ease;
+}
+
+.bb-slide-send__icon--arrow {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+.bb-slide-send__icon--check {
+  opacity: 0;
+  transform: scale(0.5);
+}
+
+.bb-slide-send[data-state="confirmed"] .bb-slide-send__icon--arrow,
+.bb-slide-send[data-state="submitting"] .bb-slide-send__icon--arrow {
+  opacity: 0;
+  transform: translateX(4px) scale(0.7);
+}
+
+.bb-slide-send[data-state="confirmed"] .bb-slide-send__icon--check {
+  opacity: 1;
+  transform: scale(1);
+  animation: bb-slide-check-pop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes bb-slide-check-pop {
+  0% {
+    transform: scale(0.4);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.bb-slide-send__spinner {
+  display: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2.2px solid rgba(255, 255, 255, 0.32);
+  border-top-color: #ffffff;
+  animation: bb-slide-spin 0.7s linear infinite;
+}
+
+.bb-slide-send[data-state="submitting"] .bb-slide-send__spinner {
+  display: block;
+}
+
+@keyframes bb-slide-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bb-slide-send__chev {
+    animation: none;
+  }
+}
+
 /* Subtle highlight pulse for newly posted reply */
 section.c-section.bb-new-post-highlight > .c-section__main {
   animation: bb-post-flash 2.2s ease-out;

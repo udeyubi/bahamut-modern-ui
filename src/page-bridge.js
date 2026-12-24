@@ -911,6 +911,89 @@
     window.addEventListener('bb:refresh-form-tokens', (event) => {
       applyFormTokens(event?.detail);
     });
+
+    // Direct quick-post submission for slide-to-send (skips Dialogify.confirm("確定發表?"))
+    window.addEventListener('bb:quick-post-direct', (event) => {
+      const notifyValidationFailed = (reason) => {
+        window.dispatchEvent(new CustomEvent('bb:post-validation-failed', { detail: { reason } }));
+      };
+
+      const rte = window.bahaRte;
+      const frm = document.forms?.frm || document.querySelector('form[name="frm"]');
+      if (!rte || !frm) {
+        notifyValidationFailed('missing-editor');
+        return;
+      }
+
+      const editorEl = document.getElementById('editor');
+      const editorDoc = editorEl?.contentDocument || editorEl?.contentWindow?.document;
+      let converted = '';
+
+      if (rte.isPlainText) {
+        converted = document.getElementById('source')?.value || '';
+      } else {
+        const editStyles = editorDoc?.getElementsByClassName('editstyle');
+        if (!editStyles || editStyles.length <= 0) {
+          if (window.Dialogify?.alert) {
+            window.Dialogify.alert('請填寫內容');
+          } else {
+            window.alert('請填寫內容');
+          }
+          notifyValidationFailed('empty');
+          return;
+        }
+        if (typeof window.Bahacode === 'function') {
+          converted = new window.Bahacode(editStyles[0]).convert();
+        } else {
+          converted = editStyles[0].innerText || '';
+        }
+      }
+
+      const rteInput = frm.querySelector('input[name="rtecontent"]');
+      if (rteInput) {
+        rteInput.value = converted;
+      }
+
+      const bsn = String(
+        event?.detail?.bsn ||
+        frm.querySelector('input[name="bsn"]')?.value ||
+        new URLSearchParams(location.search).get('bsn') ||
+        ''
+      );
+
+      const directSubmit = () => {
+        if (typeof rte.isEmpty === 'function' && rte.isEmpty()) {
+          if (window.Dialogify?.alert) {
+            window.Dialogify.alert('請填寫內容');
+          } else {
+            window.alert('請填寫內容');
+          }
+          notifyValidationFailed('empty');
+          return;
+        }
+        if (rte.onpost === 1) {
+          if (window.Dialogify?.alert) {
+            window.Dialogify.alert('處理中，請稍候');
+          } else {
+            window.alert('處理中，請稍候');
+          }
+          notifyValidationFailed('busy');
+          return;
+        }
+
+        rte.onpost = 1;
+        window.onbeforeunload = null;
+        frm.submit();
+      };
+
+      if (bsn === '60076' && typeof window.ruleflag !== 'undefined' && window.ruleflag === false && typeof window.rulechk === 'function') {
+        notifyValidationFailed('rulechk-pending');
+        window.rulechk(() => directSubmit());
+        return;
+      }
+
+      directSubmit();
+    });
   }
 
   // 3. Intercept document.frm.submit() so posting does NOT force a full page reload
