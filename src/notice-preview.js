@@ -12,6 +12,301 @@
   const INTERACTIVE_EVENT_TARGET_SELECTOR =
     '.bb-notice-dialog-card, .bb-wall-edge-btn, .bb-wall-left-peek-cover, .bb-wall-reply-right-tab, [data-tippy-root], .tippy-box, .baha_gif, .add-gif_box';
 
+  const ALLOWED_SWITCH_META = {
+    ForumComment: { label: '新留言', tone: 'comment' },
+    ForumCommentReply: { label: '回覆留言', tone: 'reply' },
+    ForumCommentTag: { label: '提及你', tone: 'tag' },
+    ForumGp: { label: '獲得推', tone: 'gp' },
+    ForumCommentGp: { label: '留言獲推', tone: 'comment-gp' },
+    ForumReply: { label: '新回應', tone: 'thread-reply' }
+  };
+
+  const VOLUME_ON_SVG_HTML = `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+    </svg>
+  `;
+
+  const VOLUME_OFF_SVG_HTML = `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <line x1="23" y1="9" x2="17" y2="15"></line>
+      <line x1="17" y1="9" x2="23" y2="15"></line>
+    </svg>
+  `;
+
+  function normalizeSwitchInfo(rawSwitch, fallbackName = '') {
+    if (!rawSwitch || typeof rawSwitch !== 'object') {
+      const name = String(fallbackName || '').trim();
+      return name ? { name, id: '', onoff: 0 } : null;
+    }
+    const name = String(rawSwitch.name || fallbackName || '').trim();
+    const id = rawSwitch.id !== undefined && rawSwitch.id !== null ? String(rawSwitch.id).trim() : '';
+    let onoff = 0;
+    if (rawSwitch.onoff === true) {
+      onoff = 1;
+    } else if (rawSwitch.onoff !== false && rawSwitch.onoff !== null && rawSwitch.onoff !== undefined) {
+      const parsed = Number(rawSwitch.onoff);
+      if ([0, 1, 2, 3, 4, 5].includes(parsed)) {
+        onoff = parsed;
+      }
+    }
+    return name ? { name, id, onoff } : null;
+  }
+
+  function isSwitchMuted(onoff) {
+    return onoff === 2 || onoff === 4;
+  }
+
+  function isSwitchToggleable(sw) {
+    return Boolean(sw && sw.name && sw.id && [1, 2, 3, 4].includes(sw.onoff));
+  }
+
+  function isSwitchRemovableTag(sw) {
+    return Boolean(sw && sw.name && sw.id && sw.onoff === 5);
+  }
+
+  function flipSwitchOnoff(onoff) {
+    if (onoff === 1) return 2;
+    if (onoff === 2) return 1;
+    if (onoff === 3) return 4;
+    if (onoff === 4) return 3;
+    return onoff;
+  }
+
+  function getSwitchKey(sw) {
+    return sw && sw.name && sw.id ? `${sw.name}_${sw.id}` : '';
+  }
+
+  async function toggleBahamutNotificationSwitch(sw) {
+    if (!sw || !sw.name || !sw.id) {
+      throw new Error('缺少通知識別資料');
+    }
+
+    if (sw.onoff === 5) {
+      const params = new URLSearchParams();
+      params.append('type', sw.name);
+      params.append('id', sw.id);
+      params.append('onoff', '0');
+      const res = await fetch(
+        `https://api.gamer.com.tw/ajax/common/notify_remove_tag.php?${params.toString()}`,
+        { credentials: 'include' }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json?.error) throw new Error(json.error.message || '移除標記失敗');
+      return { removed: true, nextOnoff: 0, muted: true };
+    }
+
+    let vcode = '';
+    for (let i = 0; i < 4; i++) {
+      vcode += String(Math.floor(Math.random() * 10));
+    }
+    try {
+      document.cookie = `ckAPP_VCODE=${vcode}; domain=.gamer.com.tw; path=/; max-age=${14 * 86400}; Secure; SameSite=Lax`;
+    } catch (_) {}
+
+    const body = new URLSearchParams();
+    body.append('vcode', vcode);
+    body.append('id', `${sw.name}_${sw.id}`);
+    body.append('onoff', String(sw.onoff));
+
+    const res = await fetch('https://api.gamer.com.tw/mobile_app/bahamut/v3/notify_onoff.php', {
+      method: 'POST',
+      credentials: 'include',
+      body
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json?.error) throw new Error(json.error.message || '切換失敗');
+
+    const nextOnoff = flipSwitchOnoff(sw.onoff);
+    return { removed: false, nextOnoff, muted: isSwitchMuted(nextOnoff) };
+  }
+
+  function showNoticeToast(type, message) {
+    if (!message) return;
+    window.dispatchEvent(new CustomEvent('bb:show-toast', { detail: { type, message } }));
+  }
+
+  function applyMuteTagVisualState(tagBtn, ev) {
+    const label = ev?.meta?.label || ALLOWED_SWITCH_META[ev?.type]?.label || '通知';
+    const sw = ev?.switch;
+    const removed = Boolean(tagBtn.dataset.bbSwitchRemoved === '1');
+    const removable = !removed && isSwitchRemovableTag(sw);
+    const muted = removed || isSwitchMuted(sw?.onoff);
+    const msgDetail = ev?.date ? `${ev.message || label}（${ev.date}）` : (ev?.message || label);
+
+    tagBtn.classList.toggle('is-muted', muted);
+    tagBtn.classList.toggle('is-removed', removed);
+    tagBtn.dataset.bbSwitchOnoff = String(sw?.onoff ?? 0);
+
+    const iconEl = tagBtn.querySelector('.bb-wall-header-tag-icon');
+    if (iconEl) {
+      iconEl.innerHTML = muted ? VOLUME_OFF_SVG_HTML : VOLUME_ON_SVG_HTML;
+    }
+
+    if (removed) {
+      tagBtn.disabled = true;
+      tagBtn.setAttribute('aria-pressed', 'true');
+      tagBtn.setAttribute('aria-label', `已移除「${label}」標記`);
+      tagBtn.title = `已移除「${label}」標記`;
+      return;
+    }
+
+    if (removable) {
+      tagBtn.setAttribute('aria-pressed', 'false');
+      tagBtn.setAttribute('aria-label', `點擊移除「${label}」標記`);
+      tagBtn.title = `點擊移除「${label}」標記 · ${msgDetail}`;
+      return;
+    }
+
+    tagBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    tagBtn.setAttribute(
+      'aria-label',
+      muted ? `已靜音「${label}」通知，點擊取消靜音` : `點擊靜音「${label}」通知`
+    );
+    tagBtn.title = muted
+      ? `已靜音・點擊重新開啟「${label}」通知 · ${msgDetail}`
+      : `點擊靜音「${label}」通知 · ${msgDetail}`;
+  }
+
+  function syncAllRenderedMuteTags(name, id, nextOnoff, removed = false) {
+    const key = `${name}_${id}`;
+    document.querySelectorAll('.bb-wall-header-tag--muteable').forEach((btn) => {
+      if (btn.dataset.bbSwitchKey !== key) return;
+      if (btn._bbEventRef?.switch) {
+        btn._bbEventRef.switch.onoff = nextOnoff;
+      }
+      if (removed) {
+        btn.dataset.bbSwitchRemoved = '1';
+      }
+      applyMuteTagVisualState(
+        btn,
+        btn._bbEventRef || {
+          type: name,
+          meta: ALLOWED_SWITCH_META[name] || { label: btn.textContent.trim(), tone: 'comment' },
+          switch: { name, id, onoff: nextOnoff }
+        }
+      );
+    });
+    window.dispatchEvent(
+      new CustomEvent('bb:sync-native-notice-switch', {
+        detail: { name, id, nextOnoff, removed }
+      })
+    );
+  }
+
+  function createHeaderTagElement(ev, { onSwitchToggled = null, onJumpComment = null } = {}) {
+    const meta = ev?.meta || ALLOWED_SWITCH_META[ev?.type] || { label: '通知', tone: 'comment' };
+    const isNewTag = ev?.isNew === true;
+    const toneClass = isNewTag
+      ? `bb-wall-tone-${meta.tone}`
+      : 'bb-wall-tone-read bb-wall-header-tag--old';
+    const sw = ev?.switch;
+    const canToggleMute = isSwitchToggleable(sw) || isSwitchRemovableTag(sw);
+
+    if (canToggleMute) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `bb-wall-header-tag ${toneClass} bb-wall-header-tag--muteable`;
+      btn.dataset.bbSwitchKey = getSwitchKey(sw);
+      btn.dataset.bbSwitchName = sw.name;
+      btn.dataset.bbSwitchId = sw.id;
+      btn._bbEventRef = ev;
+      btn.innerHTML = `<span class="bb-wall-header-tag-icon" aria-hidden="true"></span><span class="bb-wall-header-tag-label"></span>`;
+      btn.querySelector('.bb-wall-header-tag-label').textContent = meta.label;
+      applyMuteTagVisualState(btn, ev);
+
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (btn.disabled || btn.dataset.bbSwitchRemoved === '1') return;
+        const currentSw = ev.switch;
+        if (!isSwitchToggleable(currentSw) && !isSwitchRemovableTag(currentSw)) return;
+
+        const key = getSwitchKey(currentSw);
+        const matchingBtns = Array.from(document.querySelectorAll('.bb-wall-header-tag--muteable')).filter(
+          (el) => el.dataset.bbSwitchKey === key
+        );
+        matchingBtns.forEach((el) => {
+          el.disabled = true;
+          el.classList.add('is-busy');
+        });
+
+        try {
+          const result = await toggleBahamutNotificationSwitch(currentSw);
+          currentSw.onoff = result.nextOnoff;
+          syncAllRenderedMuteTags(currentSw.name, currentSw.id, result.nextOnoff, result.removed);
+          if (typeof onSwitchToggled === 'function') {
+            onSwitchToggled(currentSw, result);
+          }
+          if (result.removed) {
+            showNoticeToast('success', `已移除「${meta.label}」標記`);
+          } else if (result.muted) {
+            showNoticeToast('success', `已靜音「${meta.label}」通知`);
+          } else {
+            showNoticeToast('success', `已取消靜音「${meta.label}」通知`);
+          }
+        } catch (err) {
+          showNoticeToast('warning', `切換通知狀態失敗：${err?.message || '網路錯誤'}`);
+        } finally {
+          matchingBtns.forEach((el) => {
+            el.classList.remove('is-busy');
+            if (el.dataset.bbSwitchRemoved !== '1') {
+              el.disabled = false;
+            }
+          });
+        }
+      });
+
+      return btn;
+    }
+
+    const isJumpable = Boolean(ev?.commentId && typeof onJumpComment === 'function');
+    const tag = document.createElement(isJumpable ? 'button' : 'span');
+    if (isJumpable) tag.type = 'button';
+    tag.className = `bb-wall-header-tag ${toneClass}${isJumpable ? ' bb-wall-header-tag--jump' : ''}`;
+    tag.textContent = meta.label;
+    tag.title = ev?.date ? `${ev.message || meta.label}（${ev.date}）` : (ev?.message || meta.label);
+
+    if (isJumpable) {
+      tag.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onJumpComment(ev.commentId);
+      });
+    }
+    return tag;
+  }
+
+  function inferSwitchNameFromNativeItem(li, url, msgText) {
+    const btnName = li?.querySelector?.('button[data-notification-name]')?.getAttribute('data-notification-name');
+    if (btnName && Object.prototype.hasOwnProperty.call(ALLOWED_SWITCH_META, btnName)) {
+      return btnName;
+    }
+    if (/\/C\.php/i.test(url) && /新的回應/.test(msgText)) return 'ForumReply';
+    if (/回覆了你的留言|回覆.*留言/.test(msgText)) return 'ForumCommentReply';
+    if (/提到了你|提及|標記/.test(msgText)) return 'ForumCommentTag';
+    if (/推了.*留言|留言.*推/.test(msgText)) return 'ForumCommentGp';
+    if (/獲得.*推/.test(msgText)) return 'ForumGp';
+    if (/留言/.test(msgText) || /#comment\d+|#Commendlist_/i.test(url)) return 'ForumComment';
+    return '';
+  }
+
+  function readNativeSwitchFromNoticeItem(li, fallbackName = '') {
+    const btn = li?.querySelector?.('button[data-notification-name]');
+    if (!btn) return normalizeSwitchInfo(null, fallbackName);
+    const name = btn.getAttribute('data-notification-name') || fallbackName || '';
+    const id = btn.getAttribute('data-notification-id') || '';
+    const rawAttr = btn.getAttribute('data-notification-switch');
+    let onoff = rawAttr !== null && rawAttr !== '' ? Number(rawAttr) : 0;
+    if (![0, 1, 2, 3, 4, 5].includes(onoff)) {
+      onoff = btn.classList.contains('icon-silent') || li.classList.contains('mode-silent') ? 2 : 1;
+    }
+    return normalizeSwitchInfo({ name, id, onoff }, fallbackName);
+  }
+
   function extractReplyThreadTitle(msgText) {
     const clean = String(msgText || '').replace(/\s+/g, ' ').trim();
     const match = clean.match(/^在\s+(.+?)\s+中有了新的回應[。.]?$/);
@@ -98,7 +393,8 @@
     makeStashedId,
     escapeSelectorId,
     ensureCoTemplatesFromDoc,
-    extractCoAssetUrls
+    extractCoAssetUrls,
+    extractPdelConfigFromDoc
   } = S;
 
   function initNoticePreviewDialog() {
@@ -115,7 +411,10 @@
     backdrop.innerHTML = `
       <div class="bb-notice-dialog-card">
         <div class="bb-notice-dialog-header">
-          <div class="bb-notice-dialog-title">通知內容</div>
+          <div class="bb-wall-header-main">
+            <div class="bb-notice-dialog-title">通知內容</div>
+            <div class="bb-wall-header-tags" aria-label="通知類型標籤"></div>
+          </div>
           <div class="bb-notice-dialog-actions">
             <a class="bb-notice-dialog-ext" href="#" target="_blank" rel="noopener">新分頁開啟 ↗</a>
             <button type="button" class="bb-modal-close" title="關閉 (Esc)" aria-label="關閉">✕</button>
@@ -127,6 +426,7 @@
     document.body.appendChild(backdrop);
 
     const titleEl = backdrop.querySelector('.bb-notice-dialog-title');
+    const tagsEl = backdrop.querySelector('.bb-wall-header-tags');
     const extLinkEl = backdrop.querySelector('.bb-notice-dialog-ext');
     const bodyEl = backdrop.querySelector('.bb-notice-dialog-body');
     const closeBtn = backdrop.querySelector('.bb-modal-close');
@@ -274,10 +574,17 @@
 
     const SINGLE_DIALOG_SELECTOR = '.bb-notice-dialog-backdrop:not(.bb-notice-wall-backdrop)';
 
-    function openDialog(urlStr, fallbackTitle) {
+    function openDialog(urlStr, fallbackTitle, noticeEvent = null) {
       hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
       restoreQuarantinedBackgroundPosts({ syncComments: true, clearDialog: true });
       titleEl.textContent = fallbackTitle || '載入通知中…';
+      titleEl.title = titleEl.textContent;
+      if (tagsEl) {
+        tagsEl.replaceChildren();
+        if (noticeEvent) {
+          tagsEl.appendChild(createHeaderTagElement(noticeEvent));
+        }
+      }
       extLinkEl.href = urlStr;
       bodyEl.classList.remove('bb-multi-post');
       bodyEl.innerHTML = buildSplitSkeletonHTML();
@@ -366,7 +673,7 @@
 
     async function loadNoticeIntoDialog(urlStr, fallbackTitle, options = {}) {
       const reqId = ++activeRequestId;
-      openDialog(urlStr, fallbackTitle);
+      openDialog(urlStr, fallbackTitle, options.noticeEvent || null);
 
       let hash = '';
       let fetchUrl = urlStr;
@@ -386,6 +693,8 @@
         const doc = new DOMParser().parseFromString(html, 'text/html');
         ensureCoTemplatesFromDoc(doc);
         const coAssets = extractCoAssetUrls(doc);
+        const pdelConfig = extractPdelConfigFromDoc ? extractPdelConfigFromDoc(doc) : null;
+        const pdelJson = pdelConfig ? JSON.stringify(pdelConfig) : '';
 
         const posts = Array.from(doc.querySelectorAll('section.c-section[id^="post_"]'));
         if (posts.length === 0) {
@@ -405,6 +714,7 @@
         const frag = document.createDocumentFragment();
         for (const post of postsToShow) {
           const imported = document.importNode(post, true);
+          if (pdelJson) imported.dataset.bbPdel = pdelJson;
           S.previewThreads.set(imported, thread);
           imported.querySelectorAll('img.lazyload[data-src], iframe.lazyload[data-src]').forEach((el) => {
             el.src = el.getAttribute('data-src');
@@ -612,9 +922,22 @@
       const fallbackTitle = fullNoticeMsg.slice(0, 60) || '通知內容';
       const isGroupedNewComment = /有了新的留言/.test(fullNoticeMsg);
       const isNewCommentNotice = /留言/.test(fullNoticeMsg);
+      const noticeItemLi = link.closest('li.member-service__item');
+      const switchName = inferSwitchNameFromNativeItem(noticeItemLi, parsed.toString(), fullNoticeMsg);
+      const noticeEvent = switchName && ALLOWED_SWITCH_META[switchName]
+        ? {
+            type: switchName,
+            meta: ALLOWED_SWITCH_META[switchName],
+            message: fullNoticeMsg,
+            date: (noticeItemLi?.querySelector('.member-service__time')?.textContent || '').trim(),
+            isNew: Boolean(noticeItemLi?.classList.contains('new-message')),
+            switch: readNativeSwitchFromNoticeItem(noticeItemLi, switchName)
+          }
+        : null;
       loadNoticeIntoDialog(parsed.toString(), fallbackTitle, {
         forceScrollBottom: isGroupedNewComment,
-        scrollCommentsToBottom: isNewCommentNotice || !parsed.hash
+        scrollCommentsToBottom: isNewCommentNotice || !parsed.hash,
+        noticeEvent
       });
     });
 
@@ -640,14 +963,6 @@
         <path d="M8 13h5"></path>
       </svg>
     `;
-    const ALLOWED_SWITCH_META = {
-      ForumComment: { label: '新留言', tone: 'comment' },
-      ForumCommentReply: { label: '回覆留言', tone: 'reply' },
-      ForumCommentTag: { label: '提及你', tone: 'tag' },
-      ForumGp: { label: '獲得推', tone: 'gp' },
-      ForumCommentGp: { label: '留言獲推', tone: 'comment-gp' },
-      ForumReply: { label: '新回應', tone: 'thread-reply' }
-    };
 
     // 1. Floating trigger pill (top-right by default, freely draggable)
     const pillBtn = document.createElement('button');
@@ -1065,7 +1380,8 @@
       const events = Array.isArray(item.events)
         ? item.events.map((ev) => ({
             ...ev,
-            isNew: ev?.isNew === true
+            isNew: ev?.isNew === true,
+            switch: normalizeSwitchInfo(ev?.switch, ev?.type || '')
           }))
         : [];
       const isNew =
@@ -1096,7 +1412,10 @@
       return list
         .map((it) => {
           const evSig = (it?.events || [])
-            .map((ev) => `${ev?.type || ''}:${ev?.commentId || ''}:${ev?.isNew === true ? 1 : 0}`)
+            .map(
+              (ev) =>
+                `${ev?.type || ''}:${ev?.commentId || ''}:${ev?.isNew === true ? 1 : 0}:${ev?.switch?.id || ''}:${ev?.switch?.onoff ?? 0}`
+            )
             .join(',');
           return `${it?.key || ''}|${it?.latestDate || ''}|${it?.isNew === true ? 1 : 0}|${evSig}`;
         })
@@ -1313,20 +1632,6 @@
       syncPillVisibility();
     }
 
-    function inferSwitchNameFromNativeItem(li, url, msgText) {
-      const btnName = li.querySelector('button[data-notification-name]')?.getAttribute('data-notification-name');
-      if (btnName && Object.prototype.hasOwnProperty.call(ALLOWED_SWITCH_META, btnName)) {
-        return btnName;
-      }
-      if (/\/C\.php/i.test(url) && /新的回應/.test(msgText)) return 'ForumReply';
-      if (/回覆了你的留言|回覆.*留言/.test(msgText)) return 'ForumCommentReply';
-      if (/提到了你|提及|標記/.test(msgText)) return 'ForumCommentTag';
-      if (/推了.*留言|留言.*推/.test(msgText)) return 'ForumCommentGp';
-      if (/獲得.*推/.test(msgText)) return 'ForumGp';
-      if (/留言/.test(msgText) || /#comment\d+|#Commendlist_/i.test(url)) return 'ForumComment';
-      return '';
-    }
-
     function syncCacheFromNativeNotificationTab() {
       refreshWallOwner();
       if (!wallOwner) return;
@@ -1336,7 +1641,6 @@
       if (liNodes.length === 0) return;
 
       const rawFromDom = [];
-      let hasNewDomItem = false;
       for (const li of liNodes) {
         const link = li.querySelector('a.member-service__content[href]');
         const url = link?.getAttribute('href') || '';
@@ -1346,13 +1650,13 @@
         const switchName = inferSwitchNameFromNativeItem(li, url, msgText);
         if (!switchName) continue;
         const isNew = li.classList.contains('new-message');
-        if (isNew) hasNewDomItem = true;
+        const switchObj = readNativeSwitchFromNoticeItem(li, switchName) || { name: switchName, id: '', onoff: 0 };
         rawFromDom.push({
           new: isNew,
           url,
           message: msgText,
           date: dateText,
-          switch: { name: switchName }
+          switch: switchObj
         });
       }
 
@@ -1512,7 +1816,8 @@
             notificationKey: item.notificationKey || '',
             url: parsed.toString(),
             commentId: null,
-            isNew
+            isNew,
+            switch: normalizeSwitchInfo(item.switch, switchName)
           };
 
           let group = byKey.get(replyKey);
@@ -1556,7 +1861,8 @@
           notificationKey: item.notificationKey || '',
           url: parsed.toString(),
           commentId,
-          isNew
+          isNew,
+          switch: normalizeSwitchInfo(item.switch, switchName)
         };
 
         let group = byKey.get(floorKey);
@@ -1869,6 +2175,8 @@
         const doc = new DOMParser().parseFromString(html, 'text/html');
         ensureCoTemplatesFromDoc(doc);
         slot.coAssets = extractCoAssetUrls(doc);
+        const pdelConfig = extractPdelConfigFromDoc ? extractPdelConfigFromDoc(doc) : null;
+        const pdelJson = pdelConfig ? JSON.stringify(pdelConfig) : '';
 
         const posts = Array.from(doc.querySelectorAll('section.c-section[id^="post_"]'));
         if (posts.length === 0) {
@@ -1888,6 +2196,7 @@
         const postIds = [];
         for (const post of posts) {
           const imported = document.importNode(post, true);
+          if (pdelJson) imported.dataset.bbPdel = pdelJson;
           S.previewThreads.set(imported, thread);
           imported.querySelectorAll('img.lazyload[data-src], iframe.lazyload[data-src]').forEach((el) => {
             el.src = el.getAttribute('data-src');
@@ -2193,6 +2502,8 @@
       if (rSessionId !== replySessionId || !replyOpen) return;
 
       const coAssets = extractCoAssetUrls(doc);
+      const pdelConfig = extractPdelConfigFromDoc ? extractPdelConfigFromDoc(doc) : null;
+      const pdelJson = pdelConfig ? JSON.stringify(pdelConfig) : '';
       const thread = S.readThreadSource(doc, item.fetchUrl);
       const resolvedTitle =
         posts[0]?.querySelector('.c-post__header__title')?.textContent?.trim() ||
@@ -2247,6 +2558,7 @@
         });
 
         const imported = document.importNode(post, true);
+        if (pdelJson) imported.dataset.bbPdel = pdelJson;
         S.previewThreads.set(imported, thread);
         imported.querySelectorAll('img.lazyload[data-src], iframe.lazyload[data-src]').forEach((el) => {
           el.src = el.getAttribute('data-src');
@@ -2469,6 +2781,33 @@
       if (activeIndex + 1 < slots.length) void ensureSlotLoaded(activeIndex + 1, sessionId);
     }
 
+    function syncWallSwitchState(name, id, nextOnoff) {
+      const updateList = (list) => {
+        if (!Array.isArray(list)) return false;
+        let touched = false;
+        for (const item of list) {
+          if (!Array.isArray(item?.events)) continue;
+          for (const ev of item.events) {
+            if (ev?.switch?.name === name && ev?.switch?.id === id) {
+              ev.switch.onoff = nextOnoff;
+              touched = true;
+            }
+          }
+        }
+        return touched;
+      };
+      updateList(items);
+      const cacheChanged = updateList(cachedWallItems);
+      if (cacheChanged) {
+        saveWallCache();
+        if (wallSyncChannel && cachedWallItems.length > 0) {
+          try {
+            wallSyncChannel.postMessage({ type: 'wall-synced', items: cachedWallItems });
+          } catch (_) {}
+        }
+      }
+    }
+
     function buildHeaderTagsEl(item, index) {
       const container = document.createElement('div');
       container.className = 'bb-wall-header-tags';
@@ -2479,26 +2818,17 @@
       const hiddenEvents = item.events.slice(MAX_VISIBLE_TAGS);
 
       for (const ev of visibleEvents) {
-        const isJumpable = Boolean(ev.commentId);
-        const isNewTag = ev.isNew === true;
-        const toneClass = isNewTag
-          ? `bb-wall-tone-${ev.meta.tone}`
-          : 'bb-wall-tone-read bb-wall-header-tag--old';
-        const tag = document.createElement(isJumpable ? 'button' : 'span');
-        if (isJumpable) tag.type = 'button';
-        tag.className = `bb-wall-header-tag ${toneClass}${isJumpable ? ' bb-wall-header-tag--jump' : ''}`;
-        tag.textContent = ev.meta.label;
-        tag.title = ev.date ? `${ev.message || ev.meta.label}（${ev.date}）` : (ev.message || ev.meta.label);
-
-        if (isJumpable) {
-          tag.addEventListener('click', (e) => {
-            e.stopPropagation();
+        const tag = createHeaderTagElement(ev, {
+          onSwitchToggled: (sw, res) => {
+            syncWallSwitchState(sw.name, sw.id, res.nextOnoff);
+          },
+          onJumpComment: (commentId) => {
             const targetSlot = slots[index];
             if (targetSlot && activeIndex === index) {
-              focusCommentInSlot(targetSlot, ev.commentId);
+              focusCommentInSlot(targetSlot, commentId);
             }
-          });
-        }
+          }
+        });
         container.appendChild(tag);
       }
 

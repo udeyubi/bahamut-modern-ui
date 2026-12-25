@@ -84,6 +84,19 @@ html[data-theme="dark"] .bb-notice-dialog-card {
   box-shadow: 0 24px 68px rgba(0, 0, 0, 0.75);
 }
 
+/* Ensure mounted dialog Tippy dropdown menus keep crisp contrast in dark mode */
+html[data-theme="dark"] .bb-notice-dialog-backdrop .tippy-box[data-theme~="dark"] .dropdown-menu ul {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="dark"] .bb-notice-dialog-backdrop .tippy-box[data-theme~="dark"] .dropdown-menu ul li a {
+  color: #e4e4e7;
+}
+
+html[data-theme="dark"] .bb-notice-dialog-backdrop .tippy-box[data-theme~="dark"] .dropdown-menu ul li a:hover {
+  color: #ffffff;
+}
+
 .bb-notice-dialog-backdrop.bb-open .bb-notice-dialog-card {
   transform: translateY(0) scale(1);
 }
@@ -839,7 +852,7 @@ html[data-theme="dark"] .bb-wall-left-peek-pill {
   transform: scale(1);
 }
 
-/* Header Inline Notification Tags (scoped to wall cards only) */
+/* Header Inline Notification Tags (shared by single preview dialog & wall cards) */
 .bb-wall-header-main {
   display: flex;
   align-items: center;
@@ -849,7 +862,7 @@ html[data-theme="dark"] .bb-wall-left-peek-pill {
   overflow: hidden;
 }
 
-.bb-wall-card .bb-wall-header-main > .bb-notice-dialog-title {
+.bb-notice-dialog-header .bb-wall-header-main > .bb-notice-dialog-title {
   flex: 0 1 auto;
   min-width: 0;
 }
@@ -859,13 +872,18 @@ html[data-theme="dark"] .bb-wall-left-peek-pill {
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
-  max-width: 48%;
+  max-width: 52%;
   overflow: hidden;
+}
+
+.bb-wall-header-tags:empty {
+  display: none;
 }
 
 .bb-wall-header-tag {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 2px 8px;
   border: none;
   border-radius: 999px;
@@ -878,18 +896,61 @@ html[data-theme="dark"] .bb-wall-left-peek-pill {
   font-family: inherit;
 }
 
-.bb-wall-header-tag--jump {
+.bb-wall-header-tag--jump,
+.bb-wall-header-tag--muteable {
   cursor: pointer;
-  transition: filter 0.14s ease, transform 0.12s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease,
+    box-shadow 0.15s ease,
+    filter 0.14s ease,
+    transform 0.12s ease;
 }
 
-.bb-wall-header-tag--jump:hover {
-  filter: brightness(1.12);
+.bb-wall-header-tag--jump:hover,
+.bb-wall-header-tag--muteable:hover:not(:disabled) {
+  filter: brightness(1.1);
   transform: translateY(-0.5px);
 }
 
-.bb-wall-header-tag--jump:active {
+.bb-wall-header-tag--jump:active,
+.bb-wall-header-tag--muteable:active:not(:disabled) {
   transform: scale(0.96);
+}
+
+.bb-wall-header-tag--muteable:focus-visible {
+  outline: 2px solid #117e96;
+  outline-offset: 2px;
+}
+
+html[data-theme="dark"] .bb-wall-header-tag--muteable:focus-visible {
+  outline-color: #32b8c6;
+}
+
+.bb-wall-header-tag--muteable.is-busy {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.bb-wall-header-tag-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  opacity: 0.92;
+}
+
+.bb-wall-header-tag-icon svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.bb-wall-header-tag-label {
+  display: inline-block;
 }
 
 .bb-wall-tone-comment {
@@ -928,7 +989,8 @@ html[data-theme="dark"] .bb-wall-left-peek-pill {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 
-.bb-wall-header-tag--old.bb-wall-header-tag--jump:hover {
+.bb-wall-header-tag--old.bb-wall-header-tag--jump:hover,
+.bb-wall-header-tag--old.bb-wall-header-tag--muteable:hover:not(:disabled):not(.is-muted) {
   background: #d4d4d8;
   color: #27272a;
   filter: none;
@@ -941,10 +1003,59 @@ html[data-theme="dark"] .bb-wall-header-tag--old {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
-html[data-theme="dark"] .bb-wall-header-tag--old.bb-wall-header-tag--jump:hover {
+html[data-theme="dark"] .bb-wall-header-tag--old.bb-wall-header-tag--jump:hover,
+html[data-theme="dark"] .bb-wall-header-tag--old.bb-wall-header-tag--muteable:hover:not(:disabled):not(.is-muted) {
   background: #4a4a52;
   color: #f4f4f5;
   filter: none;
+}
+
+/* Muted state for interactive notification category tags (overrides tone background clearly) */
+.bb-wall-header-tag--muteable.is-muted {
+  background: #f4f4f5;
+  color: #71717a;
+  box-shadow: inset 0 0 0 1px rgba(113, 113, 122, 0.34);
+  opacity: 0.84;
+}
+
+.bb-wall-header-tag--muteable.is-muted .bb-wall-header-tag-icon {
+  color: #dc2626;
+  opacity: 1;
+}
+
+.bb-wall-header-tag--muteable.is-muted .bb-wall-header-tag-label {
+  text-decoration: line-through;
+}
+
+.bb-wall-header-tag--muteable.is-muted:hover:not(:disabled) {
+  background: #e4e4e7;
+  color: #3f3f46;
+  opacity: 1;
+  filter: none;
+}
+
+html[data-theme="dark"] .bb-wall-header-tag--muteable.is-muted {
+  background: rgba(63, 63, 70, 0.55);
+  color: #a1a1aa;
+  box-shadow: inset 0 0 0 1px rgba(161, 161, 170, 0.32);
+  opacity: 0.84;
+}
+
+html[data-theme="dark"] .bb-wall-header-tag--muteable.is-muted .bb-wall-header-tag-icon {
+  color: #f87171;
+  opacity: 1;
+}
+
+html[data-theme="dark"] .bb-wall-header-tag--muteable.is-muted:hover:not(:disabled) {
+  background: rgba(82, 82, 91, 0.85);
+  color: #f4f4f5;
+  opacity: 1;
+  filter: none;
+}
+
+.bb-wall-header-tag--muteable.is-removed {
+  opacity: 0.52;
+  cursor: default;
 }
 
 /* Header Inline Page Counter (left of "新分頁開啟 ↗") */

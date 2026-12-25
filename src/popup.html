@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bahamut Modern UI</title>
   <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="update-checker.css" />
 </head>
 <body>
   <div class="bb-popup">
@@ -16,6 +17,9 @@
       </div>
       <span class="bb-popup-version" id="versionPill"></span>
     </header>
+
+    <!-- Version Tracker & Update Reminder Slot -->
+    <div id="bmui-update-slot"></div>
 
     <!-- Card Canvas (matches .bb-x-card layout) -->
     <main class="bb-popup-main">
@@ -116,6 +120,17 @@
             </span>
           </label>
 
+          <label class="bb-row" for="slideToSendToggle">
+            <div class="bb-row-text">
+              <div class="bb-row-title">快速回文右滑送出</div>
+              <div class="bb-row-desc">將送出鈕改為向右滑動並按住 0.5 秒直接發文，未滿放開即取消</div>
+            </div>
+            <span class="bb-switch">
+              <input type="checkbox" id="slideToSendToggle" />
+              <span class="bb-switch-track"></span>
+            </span>
+          </label>
+
           <label class="bb-row" for="pillEnabledToggle">
             <div class="bb-row-text">
               <div class="bb-row-title">顯示通知浮動按鈕</div>
@@ -138,6 +153,83 @@
                 <span class="bb-switch-track"></span>
               </span>
             </label>
+          </div>
+        </section>
+
+        <section class="bb-card" id="noticeSoundSection">
+          <div class="bb-card-head">通知音效</div>
+
+          <label class="bb-row" for="noticeSoundEnabledToggle">
+            <div class="bb-row-text">
+              <div class="bb-row-title">啟用通知音效</div>
+              <div class="bb-row-desc">收到新通知並達設定門檻時自動播放提示音</div>
+            </div>
+            <span class="bb-switch">
+              <input type="checkbox" id="noticeSoundEnabledToggle" />
+              <span class="bb-switch-track"></span>
+            </span>
+          </label>
+
+          <div class="bb-blk-sub" id="noticeSoundSubSettings" hidden>
+            <div class="bb-sound-file-block">
+              <div class="bb-sound-file-head">
+                <div class="bb-row-text">
+                  <div class="bb-row-title">音效檔案</div>
+                  <div class="bb-sound-current" id="noticeSoundFileLabel" title="內建預設提示音">內建預設提示音</div>
+                </div>
+                <button type="button" class="bb-btn-secondary bb-sound-test-btn" id="noticeSoundTestBtn">試聽</button>
+              </div>
+              <div class="bb-sound-file-actions">
+                <input
+                  type="file"
+                  id="noticeSoundFileInput"
+                  class="bb-sr-only"
+                  accept="audio/*"
+                />
+                <button type="button" class="bb-btn-secondary" id="noticeSoundChooseBtn">選擇音效檔</button>
+                <button type="button" class="bb-btn-secondary" id="noticeSoundResetBtn" disabled>恢復預設</button>
+              </div>
+              <div class="bb-sound-hint">支援 MP3 / WAV / OGG / M4A 等音訊格式（上限 2 MB）</div>
+              <div class="bb-sound-status" id="noticeSoundStatus" role="status" aria-live="polite"></div>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="noticeSoundThresholdInput">
+                <div class="bb-row-title">累積通知門檻</div>
+                <div class="bb-row-desc">新通知累積達此數量時播放一次提示音（1–99 則）</div>
+              </label>
+              <div class="bb-num-wrap">
+                <input
+                  type="number"
+                  class="bb-num-input"
+                  id="noticeSoundThresholdInput"
+                  min="1"
+                  max="99"
+                  step="1"
+                  value="1"
+                />
+                <span class="bb-num-unit">則</span>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="noticeSoundVolumeInput">
+                <div class="bb-row-title">提示音量</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="noticeSoundVolumeInput"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value="70"
+                  aria-label="提示音量"
+                />
+                <span class="bb-sound-volume-val" id="noticeSoundVolumeVal">70%</span>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -414,5 +506,6 @@
   <script src="blacklist-core.js"></script>
   <script src="image-uploader-core.js"></script>
   <script src="popup.js"></script>
+  <script src="update-checker.js"></script>
 </body>
 </html>

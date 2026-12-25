@@ -30,6 +30,174 @@
     }
   }
 
+  // Defense-in-depth for Bahamut's FORUM_homeBookmark(): native code calls
+  // jQuery("#avatar_fpath" + sn).attr("src").replace(...) without null-checking.
+  // Because .c-section__side is hidden, lazysizes may never populate `src`, causing
+  // clicking "收藏文章" to throw TypeError silently with zero response.
+  function installBookmarkSafetyPatch() {
+    const orig = window.FORUM_homeBookmark;
+    if (typeof orig !== 'function' || orig._bbSafeWrapped) return;
+    const wrapped = function bbSafeForumHomeBookmark(area, bsn, sn, ...rest) {
+      try {
+        const snStr = String(sn ?? '').trim();
+        if (snStr) {
+          const av = document.getElementById('avatar_fpath' + snStr);
+          if (av && !av.getAttribute('src')) {
+            const fallback =
+              av.getAttribute('data-src') ||
+              document.querySelector(`#post_${snStr} .bb-x-avatar`)?.getAttribute('src') ||
+              'https://i2.bahamut.com.tw/noface160.png';
+            av.setAttribute('src', fallback);
+          } else if (!av) {
+            const postEl = document.getElementById('post_' + snStr);
+            if (postEl) {
+              const fallback =
+                postEl.querySelector('.bb-x-avatar')?.getAttribute('src') ||
+                'https://i2.bahamut.com.tw/noface160.png';
+              const hiddenImg = document.createElement('img');
+              hiddenImg.id = 'avatar_fpath' + snStr;
+              hiddenImg.setAttribute('src', fallback);
+              hiddenImg.style.display = 'none';
+              postEl.appendChild(hiddenImg);
+            }
+          }
+        }
+      } catch (_) {}
+      return orig.call(this, area, bsn, sn, ...rest);
+    };
+    wrapped._bbSafeWrapped = true;
+    window.FORUM_homeBookmark = wrapped;
+  }
+
+  function resolveDialogPdelConfig(postEl) {
+    const raw = postEl?.dataset?.bbPdel;
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.argsPrefix === 'string' && typeof parsed.cookieVal === 'string') {
+        return parsed;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function enhanceDialogPostMenus(container) {
+    if (!container) return;
+    const dialogBackdrop = container.closest('.bb-notice-dialog-backdrop') || document.body;
+    const getTheme = () =>
+      document.documentElement.getAttribute('data-theme') === 'dark' ||
+      Boolean(window.Util?.Theme?.Dark?.applying?.())
+        ? 'dark'
+        : 'light';
+
+    const menuButtons = container.querySelectorAll('.tippy-option-menu, .tippy-manage-menu, .tippy-post-info');
+    for (const btn of menuButtons) {
+      const tippyInst = btn._tippy;
+      if (!tippyInst || btn._bbDialogMenuPatched) continue;
+      btn._bbDialogMenuPatched = true;
+
+      const isOptionMenu = btn.classList.contains('tippy-option-menu');
+      const isManageMenu = btn.classList.contains('tippy-manage-menu');
+      const scrollPane = btn.closest('.bb-x-left') || container;
+      const origOnShow = tippyInst.props?.onShow;
+
+      const nextProps = {
+        appendTo: () => dialogBackdrop,
+        zIndex: 9999,
+        popperOptions: {
+          strategy: 'fixed',
+          modifiers: [
+            {
+              name: 'flip',
+              options: {
+                boundary: scrollPane,
+                fallbackPlacements: isOptionMenu || isManageMenu
+                  ? ['bottom-end', 'top-end', 'left', 'left-end', 'left-start']
+                  : ['bottom', 'top', 'left', 'right'],
+                padding: 8
+              }
+            },
+            {
+              name: 'preventOverflow',
+              options: {
+                boundary: dialogBackdrop,
+                altAxis: true,
+                padding: 8
+              }
+            }
+          ]
+        },
+        onShow(instance) {
+          instance.setProps({ theme: getTheme() });
+          const res = typeof origOnShow === 'function' ? origOnShow(instance) : undefined;
+          if (res === false) return false;
+
+          if (isOptionMenu && window.jQuery) {
+            const $popper = window.jQuery(instance.popper);
+            const data = window.jQuery(instance.reference).data('tippy') || {};
+            const postEl = instance.reference.closest('section.c-section[id^="post_"]');
+
+            // Native forum_c.js omits instance.hide() on quote; hide menu so it doesn't linger behind Dialogify
+            $popper.find('a[data-action="quote"]').on('click.bbHide', () => {
+              instance.hide();
+            });
+
+            // Fix delete action inside quick preview dialogs: on B.php window.pdel is undefined,
+            // and on C.php window.pdel points to the background thread rather than the previewed post.
+            const pdelCfg = resolveDialogPdelConfig(postEl);
+            $popper.find('a[data-action="delete"]').off('click').on('click', (ev) => {
+              ev.preventDefault();
+              instance.hide();
+              const sn = data.sn || postEl?.id?.replace(/^post_/, '') || '';
+              if (pdelCfg && typeof window.delPost === 'function' && sn) {
+                const args = pdelCfg.hasSnSlot
+                  ? `${pdelCfg.argsPrefix}${sn}${pdelCfg.argsSuffix || ''}`
+                  : pdelCfg.argsPrefix;
+                window.delPost(sn, args, pdelCfg.cookieVal);
+                return;
+              }
+              if (typeof window.pdel === 'function' && sn) {
+                window.pdel(sn);
+              } else if (window.Dialogify?.alert) {
+                window.Dialogify.alert('請點選右上角「新分頁開啟」後再刪除文章。');
+              }
+            });
+          }
+
+          // Re-measure after async comment_follow_check may adjust menu height
+          requestAnimationFrame(() => {
+            try { instance.popperInstance?.update?.(); } catch (_) {}
+          });
+          setTimeout(() => {
+            try {
+              if (instance.state?.isShown) instance.popperInstance?.update?.();
+            } catch (_) {}
+          }, 260);
+
+          return res;
+        }
+      };
+
+      if (isOptionMenu || isManageMenu) {
+        nextProps.placement = 'top-end';
+      }
+
+      try {
+        tippyInst.setProps(nextProps);
+      } catch (_) {
+        btn._bbDialogMenuPatched = false;
+      }
+
+      if (isOptionMenu || isManageMenu) {
+        btn.addEventListener('click', () => {
+          if (btn._tippy && !btn._tippy.state?.isShown) {
+            try { btn._tippy.show(); } catch (_) {}
+          }
+        });
+      }
+    }
+  }
+
   function validateBahamutAssetUrl(url, fallback) {
     if (typeof url === 'string' && url.trim()) {
       try {
@@ -678,6 +846,7 @@
       }
 
       // Idempotent global tippy & honor binders (they filter by :not([aria-expanded]) / honors-done)
+      installBookmarkSafetyPatch();
       if (C) {
         try { C.showHonor?.(); } catch (_) {}
         try { if (document.getElementById('optionMenu')) C.bindOptionMenuTippy?.(); } catch (_) {}
@@ -685,6 +854,9 @@
         try { C.bindGpBpListTippy?.(); } catch (_) {}
         try { C.bindCommentGpBpListTippy?.(); } catch (_) {}
         try { C.bindCommentDateTippy?.(); } catch (_) {}
+      }
+      if (isNoticeDialog) {
+        try { enhanceDialogPostMenus(container); } catch (_) {}
       }
     };
 
@@ -705,6 +877,9 @@
       backdrop.querySelectorAll('[aria-expanded="true"]').forEach((el) => {
         try {
           el._tippy?.hide?.();
+          if (document.activeElement === el && typeof el.blur === 'function') {
+            el.blur();
+          }
         } catch (_) {}
       });
     }
@@ -735,6 +910,89 @@
   if (isPostPage) {
     window.addEventListener('bb:refresh-form-tokens', (event) => {
       applyFormTokens(event?.detail);
+    });
+
+    // Direct quick-post submission for slide-to-send (skips Dialogify.confirm("確定發表?"))
+    window.addEventListener('bb:quick-post-direct', (event) => {
+      const notifyValidationFailed = (reason) => {
+        window.dispatchEvent(new CustomEvent('bb:post-validation-failed', { detail: { reason } }));
+      };
+
+      const rte = window.bahaRte;
+      const frm = document.forms?.frm || document.querySelector('form[name="frm"]');
+      if (!rte || !frm) {
+        notifyValidationFailed('missing-editor');
+        return;
+      }
+
+      const editorEl = document.getElementById('editor');
+      const editorDoc = editorEl?.contentDocument || editorEl?.contentWindow?.document;
+      let converted = '';
+
+      if (rte.isPlainText) {
+        converted = document.getElementById('source')?.value || '';
+      } else {
+        const editStyles = editorDoc?.getElementsByClassName('editstyle');
+        if (!editStyles || editStyles.length <= 0) {
+          if (window.Dialogify?.alert) {
+            window.Dialogify.alert('請填寫內容');
+          } else {
+            window.alert('請填寫內容');
+          }
+          notifyValidationFailed('empty');
+          return;
+        }
+        if (typeof window.Bahacode === 'function') {
+          converted = new window.Bahacode(editStyles[0]).convert();
+        } else {
+          converted = editStyles[0].innerText || '';
+        }
+      }
+
+      const rteInput = frm.querySelector('input[name="rtecontent"]');
+      if (rteInput) {
+        rteInput.value = converted;
+      }
+
+      const bsn = String(
+        event?.detail?.bsn ||
+        frm.querySelector('input[name="bsn"]')?.value ||
+        new URLSearchParams(location.search).get('bsn') ||
+        ''
+      );
+
+      const directSubmit = () => {
+        if (typeof rte.isEmpty === 'function' && rte.isEmpty()) {
+          if (window.Dialogify?.alert) {
+            window.Dialogify.alert('請填寫內容');
+          } else {
+            window.alert('請填寫內容');
+          }
+          notifyValidationFailed('empty');
+          return;
+        }
+        if (rte.onpost === 1) {
+          if (window.Dialogify?.alert) {
+            window.Dialogify.alert('處理中，請稍候');
+          } else {
+            window.alert('處理中，請稍候');
+          }
+          notifyValidationFailed('busy');
+          return;
+        }
+
+        rte.onpost = 1;
+        window.onbeforeunload = null;
+        frm.submit();
+      };
+
+      if (bsn === '60076' && typeof window.ruleflag !== 'undefined' && window.ruleflag === false && typeof window.rulechk === 'function') {
+        notifyValidationFailed('rulechk-pending');
+        window.rulechk(() => directSubmit());
+        return;
+      }
+
+      directSubmit();
     });
   }
 
@@ -954,6 +1212,7 @@
   }
 
   function initPageBridge() {
+    installBookmarkSafetyPatch();
     if (!isPostPage) return;
     installNoReloadPost();
     bindMainPageCommentSorts();
@@ -967,6 +1226,59 @@
   }
   window.addEventListener('bb:open-photoswipe', (event) => {
     openNativePhotoSwipe(event?.detail?.src);
+  });
+
+  // Sync Bahamut's native #notificationTab button jQuery .data() cache when muted/unmuted from preview dialog
+  window.addEventListener('bb:sync-native-notice-switch', (event) => {
+    try {
+      const { name, id, nextOnoff, removed } = event?.detail || {};
+      if (!name || !id) return;
+      const buttons = document.querySelectorAll('#notificationTab button[data-notification-name]');
+      for (const btn of buttons) {
+        if (
+          btn.getAttribute('data-notification-name') !== String(name) ||
+          btn.getAttribute('data-notification-id') !== String(id)
+        ) {
+          continue;
+        }
+        if (removed) {
+          btn.parentElement?.remove();
+          continue;
+        }
+        const onoffNum = Number(nextOnoff);
+        if (!Number.isFinite(onoffNum)) continue;
+        btn.setAttribute('data-notification-switch', String(onoffNum));
+        if (window.jQuery) {
+          try { window.jQuery(btn).data('notification-switch', onoffNum); } catch (_) {}
+        }
+        const muted = onoffNum === 2 || onoffNum === 4;
+        btn.classList.toggle('icon-silent', muted);
+        btn.setAttribute('title', muted ? '開啟這則通知' : '關閉這則通知');
+        btn.closest('li.member-service__item')?.classList.toggle('mode-silent', muted);
+      }
+    } catch (_) {}
+  });
+
+  let lastNoticeToastEl = null;
+
+  window.addEventListener('bb:show-toast', (event) => {
+    try {
+      const { type = 'success', message = '' } = event?.detail || {};
+      if (!message) return;
+      ensureToastrOptions();
+      if (lastNoticeToastEl && typeof window.toastr?.clear === 'function') {
+        try { window.toastr.clear(lastNoticeToastEl, { force: true }); } catch (_) {}
+        lastNoticeToastEl = null;
+      }
+      const fn = window.toastr?.[type] || window.toastr?.info;
+      if (typeof fn === 'function') {
+        lastNoticeToastEl = fn.call(window.toastr, message, '', {
+          positionClass: 'toast-bottom-center',
+          tapToDismiss: true,
+          timeOut: 2200
+        });
+      }
+    } catch (_) {}
   });
   function broadcastTopBarSyncLight0() {
     // Always use a fresh one-shot MessageChannel + top_bar.html iframe:
@@ -1174,6 +1486,16 @@
     } else {
       initPageBridge();
     }
-    window.addEventListener('load', bindMainPageCommentSorts, { once: true });
+    window.addEventListener('load', () => {
+      installBookmarkSafetyPatch();
+      bindMainPageCommentSorts();
+    }, { once: true });
+  } else {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', installBookmarkSafetyPatch, { once: true });
+    } else {
+      installBookmarkSafetyPatch();
+    }
+    window.addEventListener('load', installBookmarkSafetyPatch, { once: true });
   }
 })();

@@ -536,8 +536,11 @@
         } else if (msg.action === 'showNotificationNumber' && Array.isArray(msg.data)) {
           lastWorkerPingAt = Date.now();
           setRecommendBadgeCount(Number(msg.data[2]) || 0, { invalidateCache: true });
+          noticeSoundEngine.onWorkerCount(msg.data[0]);
         } else if (msg.action === 'syncTab' && msg.data?.type === 'light_2') {
           setRecommendBadgeCount(0);
+        } else if (msg.action === 'syncTab' && msg.data?.type === 'light_0') {
+          noticeSoundEngine.onUnreadCleared('worker-sync');
         }
       };
 
@@ -1577,6 +1580,670 @@
     }
   });
 
+  // =========================================================
+  // Notification Sound Engine (Threshold + Cross-Tab Dedup + Playback)
+  // =========================================================
+  const NOTICE_SOUND_SETTINGS_KEY = 'bb_notice_sound_settings';
+  const NOTICE_SOUND_CUSTOM_KEY = 'bb_notice_sound_custom_v1';
+  const NOTICE_SOUND_RUNTIME_KEY = 'bb_notice_sound_runtime_v1';
+  const NOTICE_SOUND_DEFAULTS = Object.freeze({
+    enabled: false,
+    threshold: 1,
+    volume: 70
+  });
+  const NOTICE_SOUND_STATE_TTL_MS = 24 * 60 * 60 * 1000;
+  const NOTICE_SOUND_WAVE_DEDUP_MS = 4000;
+
+  function normalizeNoticeSoundSettings(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const tNum = Number(src.threshold);
+    const threshold = Number.isFinite(tNum)
+      ? Math.min(99, Math.max(1, Math.round(tNum)))
+      : NOTICE_SOUND_DEFAULTS.threshold;
+    const vNum = Number(src.volume);
+    const volume = Number.isFinite(vNum)
+      ? Math.min(100, Math.max(0, Math.round(vNum)))
+      : NOTICE_SOUND_DEFAULTS.volume;
+    return {
+      enabled: Boolean(src.enabled),
+      threshold,
+      volume
+    };
+  }
+
+  function normalizeCustomSoundDataUrl(raw) {
+    if (!raw || typeof raw !== 'object') return '';
+    const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl.trim() : '';
+    return /^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9=._+-]+)*;base64,[a-z0-9+/=\s]+$/i.test(dataUrl)
+      ? dataUrl
+      : '';
+  }
+
+  function parseNotificationCountValue(raw) {
+    if (typeof raw === 'number') {
+      if (!Number.isFinite(raw) || raw < 0) return null;
+      return { count: Math.floor(raw), capped: false };
+    }
+    const text = String(raw ?? '').trim();
+    if (!text) return null;
+    const match = text.match(/^(\d+)(\+?)$/);
+    if (!match) return null;
+    const num = parseInt(match[1], 10);
+    if (!Number.isFinite(num) || num < 0) return null;
+    return { count: num, capped: Boolean(match[2]) };
+  }
+
+  function createEmptyNoticeSoundRuntime(owner, count, now) {
+    const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+    return {
+      owner: owner || '__anon__',
+      initialized: true,
+      baseline: safeCount,
+      lastObservedCount: safeCount,
+      lastPlayedAt: 0,
+      lastPlayedTargetCount: 0,
+      lastPlayedNonce: '',
+      lastPlayedTabId: '',
+      playSeq: 0,
+      updatedAt: now
+    };
+  }
+
+  function evaluateNoticeSoundTransition(prevState, obs, rawSettings) {
+    const settings = normalizeNoticeSoundSettings(rawSettings);
+    const now = Number.isFinite(obs?.now) ? obs.now : Date.now();
+    const owner = (obs?.owner || '__anon__').toLowerCase();
+    const count = Math.max(0, Math.floor(Number(obs?.count) || 0));
+    const authoritativeZero = Boolean(obs?.authoritativeZero);
+    const capped = Boolean(obs?.capped);
+    const isInitialBootWindow = Boolean(obs?.isInitialBootWindow);
+
+    const hasValidPrev = Boolean(
+      prevState &&
+      typeof prevState === 'object' &&
+      prevState.initialized === true &&
+      String(prevState.owner || '__anon__').toLowerCase() === owner &&
+      Number.isFinite(prevState.updatedAt) &&
+      now - prevState.updatedAt < NOTICE_SOUND_STATE_TTL_MS
+    );
+
+    if (!hasValidPrev) {
+      if (count === 0 && !authoritativeZero && isInitialBootWindow) {
+        return { shouldPlay: false, persist: false, nextState: prevState || null, reason: 'await-hydration' };
+      }
+      const initState = createEmptyNoticeSoundRuntime(owner, count, now);
+      return { shouldPlay: false, persist: true, nextState: initState, reason: 'initialized' };
+    }
+
+    const base = {
+      owner,
+      initialized: true,
+      baseline: Math.max(0, Math.floor(Number(prevState.baseline) || 0)),
+      lastObservedCount: Math.max(0, Math.floor(Number(prevState.lastObservedCount) || 0)),
+      lastPlayedAt: Number.isFinite(prevState.lastPlayedAt) ? prevState.lastPlayedAt : 0,
+      lastPlayedTargetCount: Math.max(0, Math.floor(Number(prevState.lastPlayedTargetCount) || 0)),
+      lastPlayedNonce: typeof prevState.lastPlayedNonce === 'string' ? prevState.lastPlayedNonce : '',
+      lastPlayedTabId: typeof prevState.lastPlayedTabId === 'string' ? prevState.lastPlayedTabId : '',
+      playSeq: Math.max(0, Math.floor(Number(prevState.playSeq) || 0)),
+      updatedAt: prevState.updatedAt
+    };
+
+    if (count === 0) {
+      if (!authoritativeZero) {
+        return { shouldPlay: false, persist: false, nextState: base, reason: 'ignore-unhydrated-zero' };
+      }
+      const changed = base.baseline !== 0 || base.lastObservedCount !== 0 || base.lastPlayedTargetCount !== 0;
+      const nextState = {
+        ...base,
+        baseline: 0,
+        lastObservedCount: 0,
+        lastPlayedTargetCount: 0,
+        updatedAt: now
+      };
+      return { shouldPlay: false, persist: changed, nextState, reason: 'cleared' };
+    }
+
+    if (capped && count <= base.lastObservedCount) {
+      return { shouldPlay: false, persist: false, nextState: base, reason: 'capped-no-increase' };
+    }
+
+    if (count < base.lastObservedCount) {
+      const nextState = {
+        ...base,
+        baseline: Math.min(base.baseline, count),
+        lastObservedCount: count,
+        lastPlayedTargetCount: Math.min(base.lastPlayedTargetCount, count),
+        updatedAt: now
+      };
+      return { shouldPlay: false, persist: true, nextState, reason: 'decreased' };
+    }
+
+    if (count === base.lastObservedCount) {
+      return { shouldPlay: false, persist: false, nextState: base, reason: 'unchanged' };
+    }
+
+    // count > base.lastObservedCount: newly arrived notifications
+    if (!settings.enabled) {
+      const nextState = {
+        ...base,
+        baseline: count,
+        lastObservedCount: count,
+        updatedAt: now
+      };
+      return { shouldPlay: false, persist: true, nextState, reason: 'disabled' };
+    }
+
+    const accumulated = count - base.baseline;
+    if (
+      base.lastPlayedTargetCount >= count &&
+      now - base.lastPlayedAt < NOTICE_SOUND_WAVE_DEDUP_MS
+    ) {
+      const nextState = {
+        ...base,
+        baseline: Math.max(base.baseline, count),
+        lastObservedCount: count,
+        updatedAt: now
+      };
+      return { shouldPlay: false, persist: false, nextState, reason: 'dedup-wave' };
+    }
+
+    if (accumulated >= settings.threshold) {
+      const nextState = {
+        ...base,
+        baseline: count,
+        lastObservedCount: count,
+        lastPlayedAt: now,
+        lastPlayedTargetCount: count,
+        updatedAt: now
+      };
+      return { shouldPlay: true, persist: true, nextState, accumulated, reason: 'threshold-reached' };
+    }
+
+    const nextState = {
+      ...base,
+      lastObservedCount: count,
+      updatedAt: now
+    };
+    return { shouldPlay: false, persist: true, nextState, accumulated, reason: 'accumulating' };
+  }
+
+  function playDefaultNotificationChime(volumePercent) {
+    const gainScale = Math.min(1, Math.max(0, Number(volumePercent) / 100));
+    if (gainScale <= 0) {
+      return Promise.resolve({ played: false, reason: 'muted-volume' });
+    }
+    const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AudioCtx) {
+      return Promise.resolve({ played: false, reason: 'no-audio-context' });
+    }
+    return new Promise((resolve) => {
+      let ctx = null;
+      let finished = false;
+      const done = (result) => {
+        if (finished) return;
+        finished = true;
+        if (ctx) {
+          const c = ctx;
+          ctx = null;
+          c.close().catch(() => {});
+        }
+        resolve(result);
+      };
+      try {
+        ctx = new AudioCtx();
+        const startChime = () => {
+          if (!ctx || finished) return;
+          if (ctx.state === 'suspended') {
+            done({ played: false, reason: 'autoplay-blocked' });
+            return;
+          }
+          try {
+            const now = ctx.currentTime + 0.015;
+            const master = ctx.createGain();
+            master.gain.setValueAtTime(0.32 * gainScale, now);
+            master.connect(ctx.destination);
+
+            const scheduleNote = (freq, startOffset, duration, type, peak) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = type;
+              osc.frequency.setValueAtTime(freq, now + startOffset);
+              gain.gain.setValueAtTime(0.0001, now + startOffset);
+              gain.gain.linearRampToValueAtTime(peak, now + startOffset + 0.012);
+              gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+              osc.connect(gain);
+              gain.connect(master);
+              osc.start(now + startOffset);
+              osc.stop(now + startOffset + duration + 0.02);
+            };
+
+            scheduleNote(880, 0, 0.22, 'sine', 0.9);
+            scheduleNote(1760, 0, 0.14, 'triangle', 0.18);
+            scheduleNote(1318.51, 0.095, 0.36, 'sine', 1.0);
+            scheduleNote(2637.02, 0.095, 0.2, 'triangle', 0.14);
+
+            setTimeout(() => done({ played: true, kind: 'default' }), 540);
+          } catch (_) {
+            done({ played: false, reason: 'chime-error' });
+          }
+        };
+
+        if (ctx.state === 'suspended') {
+          const resumePromise = ctx.resume();
+          if (resumePromise && typeof resumePromise.then === 'function') {
+            resumePromise.then(startChime, () => done({ played: false, reason: 'autoplay-blocked' }));
+          } else {
+            done({ played: false, reason: 'autoplay-blocked' });
+          }
+        } else {
+          startChime();
+        }
+      } catch (_) {
+        done({ played: false, reason: 'audio-init-error' });
+      }
+    });
+  }
+
+  function playNotificationAudio(customDataUrl, volumePercent) {
+    const gainScale = Math.min(1, Math.max(0, Number(volumePercent) / 100));
+    if (gainScale <= 0) {
+      return Promise.resolve({ played: false, reason: 'muted-volume' });
+    }
+    if (customDataUrl && typeof Audio === 'function') {
+      return new Promise((resolve) => {
+        try {
+          const audio = new Audio(customDataUrl);
+          audio.volume = gainScale;
+          const p = audio.play();
+          if (p && typeof p.then === 'function') {
+            p.then(
+              () => resolve({ played: true, kind: 'custom' }),
+              (err) => {
+                if (err?.name === 'NotAllowedError') {
+                  resolve({ played: false, reason: 'autoplay-blocked' });
+                } else {
+                  playDefaultNotificationChime(volumePercent).then(resolve);
+                }
+              }
+            );
+          } else {
+            resolve({ played: true, kind: 'custom' });
+          }
+        } catch (_) {
+          playDefaultNotificationChime(volumePercent).then(resolve);
+        }
+      });
+    }
+    return playDefaultNotificationChime(volumePercent);
+  }
+
+  function createNoticeSoundEngine() {
+    const TAB_ID =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const tabHash = Array.from(TAB_ID).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) & 0xffff, 7);
+    const bootTime = Date.now();
+
+    let settings = { ...NOTICE_SOUND_DEFAULTS };
+    let customDataUrl = '';
+    let tabSawPositiveBadge = false;
+    let tabKnownCount = null;
+    let workerHydrated = false;
+    let observedBadgeEl = null;
+    let badgeObserver = null;
+    let navObserver = null;
+    let channelOwner = '';
+    let lockChannel = null;
+    let evalChain = Promise.resolve();
+    const remoteClaims = [];
+
+    function hasExtensionStorage() {
+      try {
+        return Boolean(typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.storage?.local && chrome.storage?.sync);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function storageGet(area, keys) {
+      if (!hasExtensionStorage()) return Promise.resolve({});
+      return new Promise((resolve) => {
+        try {
+          chrome.storage[area].get(keys, (res) => {
+            if (chrome.runtime?.lastError) resolve({});
+            else resolve(res || {});
+          });
+        } catch (_) {
+          resolve({});
+        }
+      });
+    }
+
+    function storageSet(area, data) {
+      if (!hasExtensionStorage()) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        try {
+          chrome.storage[area].set(data, () => {
+            resolve(!chrome.runtime?.lastError);
+          });
+        } catch (_) {
+          resolve(false);
+        }
+      });
+    }
+
+    function resolveOwnerKey() {
+      const uid = resolveBahaUserId().toLowerCase();
+      return /^[a-z0-9_]+$/.test(uid) ? uid : '__anon__';
+    }
+
+    function pruneRemoteClaims(now) {
+      while (remoteClaims.length > 0 && now - remoteClaims[0].ts > NOTICE_SOUND_WAVE_DEDUP_MS) {
+        remoteClaims.shift();
+      }
+    }
+
+    function hasRemoteClaimFor(count, now) {
+      pruneRemoteClaims(now);
+      return remoteClaims.some(
+        (c) =>
+          c.tabId !== TAB_ID &&
+          c.count >= count &&
+          now - c.ts < NOTICE_SOUND_WAVE_DEDUP_MS
+      );
+    }
+
+    function ensureLockChannel(owner) {
+      if (typeof BroadcastChannel !== 'function') return null;
+      if (lockChannel && channelOwner === owner) return lockChannel;
+      try { lockChannel?.close(); } catch (_) {}
+      lockChannel = null;
+      channelOwner = owner;
+      try {
+        lockChannel = new BroadcastChannel(`bb-notice-sound-lock:${owner}`);
+        lockChannel.addEventListener('message', (event) => {
+          const msg = event?.data;
+          if (!msg || msg.type !== 'claim' || msg.tabId === TAB_ID) return;
+          const now = Date.now();
+          pruneRemoteClaims(now);
+          remoteClaims.push({
+            tabId: String(msg.tabId || ''),
+            nonce: String(msg.nonce || ''),
+            count: Number(msg.count) || 0,
+            ts: Number(msg.ts) || now
+          });
+        });
+      } catch (_) {
+        lockChannel = null;
+      }
+      return lockChannel;
+    }
+
+    function getPriorityJitterMs() {
+      if (typeof document === 'undefined') return 0;
+      if (document.visibilityState === 'visible') {
+        try {
+          if (typeof document.hasFocus === 'function' && document.hasFocus()) {
+            return 0;
+          }
+        } catch (_) {}
+        return 30 + (tabHash % 35);
+      }
+      return 100 + (tabHash % 70);
+    }
+
+    function readDomBadgeState() {
+      if (typeof document === 'undefined') return { present: false, count: 0, capped: false };
+      const badge = document.querySelector('.main-nav .tool__icon.icon-notice ~ .notification-badge');
+      if (!badge || !badge.isConnected) return { present: false, count: 0, capped: false };
+      if (badge.hidden || isInlineHidden(badge)) {
+        return { present: true, count: 0, capped: false };
+      }
+      const raw = (badge.textContent || badge.getAttribute('value') || '').trim();
+      const parsed = parseNotificationCountValue(raw);
+      if (!parsed || parsed.count <= 0) {
+        return { present: true, count: 0, capped: false };
+      }
+      return { present: true, count: parsed.count, capped: parsed.capped };
+    }
+
+    const readyPromise = (async () => {
+      const [syncRes, localRes] = await Promise.all([
+        storageGet('sync', { [NOTICE_SOUND_SETTINGS_KEY]: NOTICE_SOUND_DEFAULTS }),
+        storageGet('local', [NOTICE_SOUND_CUSTOM_KEY])
+      ]);
+      settings = normalizeNoticeSoundSettings(syncRes[NOTICE_SOUND_SETTINGS_KEY]);
+      customDataUrl = normalizeCustomSoundDataUrl(localRes[NOTICE_SOUND_CUSTOM_KEY]);
+    })();
+
+    function queueEval(task) {
+      evalChain = evalChain.then(task).catch(() => {});
+      return evalChain;
+    }
+
+    function handleObservation(count, { authoritativeZero = false, capped = false, source = 'dom' } = {}) {
+      const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+      if (safeCount > 0) {
+        tabSawPositiveBadge = true;
+      }
+      tabKnownCount = safeCount;
+
+      return queueEval(async () => {
+        await readyPromise;
+        const owner = resolveOwnerKey();
+        ensureLockChannel(owner);
+        const now = Date.now();
+        const isInitialBootWindow =
+          source !== 'worker' &&
+          !workerHydrated &&
+          Boolean(resolveBahaUserId()) &&
+          now - bootTime < 4000;
+
+        const storedRes = await storageGet('local', [NOTICE_SOUND_RUNTIME_KEY]);
+        const prevState = storedRes[NOTICE_SOUND_RUNTIME_KEY] || null;
+        const step = evaluateNoticeSoundTransition(
+          prevState,
+          { count: safeCount, owner, now, authoritativeZero, capped, isInitialBootWindow },
+          settings
+        );
+
+        if (!step.shouldPlay) {
+          if (step.persist && step.nextState) {
+            await storageSet('local', { [NOTICE_SOUND_RUNTIME_KEY]: step.nextState });
+          }
+          return;
+        }
+
+        // Fast-path BroadcastChannel dedup before priority jitter
+        if (hasRemoteClaimFor(safeCount, Date.now())) {
+          return;
+        }
+
+        const jitterMs = getPriorityJitterMs();
+        if (jitterMs > 0) {
+          await new Promise((r) => setTimeout(r, jitterMs));
+        }
+
+        const executeAtomicClaim = async () => {
+          const claimNow = Date.now();
+          if (hasRemoteClaimFor(safeCount, claimNow)) {
+            return;
+          }
+
+          // Re-read storage inside lock to make sure no other tab (same or cross-origin) already claimed this wave
+          const freshRes = await storageGet('local', [NOTICE_SOUND_RUNTIME_KEY]);
+          const freshPrev = freshRes[NOTICE_SOUND_RUNTIME_KEY] || null;
+          const freshStep = evaluateNoticeSoundTransition(
+            freshPrev,
+            { count: safeCount, owner, now: claimNow, authoritativeZero, capped, isInitialBootWindow: false },
+            settings
+          );
+          if (!freshStep.shouldPlay || !freshStep.nextState) {
+            return;
+          }
+
+          const claimNonce = `${String(claimNow).padStart(15, '0')}:${TAB_ID}`;
+          const finalState = {
+            ...freshStep.nextState,
+            lastPlayedNonce: claimNonce,
+            lastPlayedTabId: TAB_ID,
+            playSeq: (Number(freshPrev?.playSeq) || 0) + 1
+          };
+
+          try {
+            lockChannel?.postMessage({
+              type: 'claim',
+              tabId: TAB_ID,
+              nonce: claimNonce,
+              count: safeCount,
+              ts: claimNow
+            });
+          } catch (_) {}
+
+          await storageSet('local', { [NOTICE_SOUND_RUNTIME_KEY]: finalState });
+          // Fire-and-forget playback so evalChain is never blocked by audio duration
+          void playNotificationAudio(customDataUrl, settings.volume);
+        };
+
+        if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+          await navigator.locks.request(`bb-notice-sound-wave:${owner}`, executeAtomicClaim);
+        } else {
+          await executeAtomicClaim();
+        }
+      });
+    }
+
+    function onDomBadgeMutated() {
+      const badgeState = readDomBadgeState();
+      if (!badgeState.present) return;
+      const isAuthoritativeZero = badgeState.count === 0 && tabSawPositiveBadge;
+      if (badgeState.count === 0 && tabSawPositiveBadge) {
+        tabSawPositiveBadge = false;
+      }
+      void handleObservation(badgeState.count, {
+        authoritativeZero: isAuthoritativeZero,
+        capped: badgeState.capped,
+        source: 'dom'
+      });
+    }
+
+    function onWorkerCount(rawCount) {
+      const parsed = parseNotificationCountValue(rawCount);
+      if (!parsed) return;
+      workerHydrated = true;
+      if (parsed.count === 0) {
+        tabSawPositiveBadge = false;
+      }
+      void handleObservation(parsed.count, {
+        authoritativeZero: true,
+        capped: parsed.capped,
+        source: 'worker'
+      });
+    }
+
+    function onUnreadCleared(source = 'clear') {
+      tabSawPositiveBadge = false;
+      void handleObservation(0, {
+        authoritativeZero: true,
+        capped: false,
+        source
+      });
+    }
+
+    function attachDomBadgeObserver() {
+      if (typeof document === 'undefined') return;
+      const badge = document.querySelector('.main-nav .tool__icon.icon-notice ~ .notification-badge');
+      if (badge && badge !== observedBadgeEl) {
+        if (badgeObserver) badgeObserver.disconnect();
+        observedBadgeEl = badge;
+        badgeObserver = new MutationObserver(() => {
+          onDomBadgeMutated();
+        });
+        badgeObserver.observe(badge, {
+          attributes: true,
+          attributeFilter: ['style', 'class', 'value', 'hidden'],
+          childList: true,
+          characterData: true,
+          subtree: true
+        });
+        if (badge.parentElement) {
+          badgeObserver.observe(badge.parentElement, { childList: true });
+        }
+        onDomBadgeMutated();
+      }
+
+      const mainNav = document.querySelector('.main-nav');
+      if (mainNav && !navObserver) {
+        navObserver = new MutationObserver(() => {
+          const nextBadge = document.querySelector('.main-nav .tool__icon.icon-notice ~ .notification-badge');
+          if (nextBadge && nextBadge !== observedBadgeEl) {
+            attachDomBadgeObserver();
+          }
+        });
+        navObserver.observe(mainNav, { childList: true, subtree: true });
+      }
+    }
+
+    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+      try {
+        chrome.storage.onChanged.addListener((changes, areaName) => {
+          if (areaName === 'sync' && changes[NOTICE_SOUND_SETTINGS_KEY]) {
+            const wasEnabled = settings.enabled;
+            settings = normalizeNoticeSoundSettings(changes[NOTICE_SOUND_SETTINGS_KEY].newValue);
+            if (!wasEnabled && settings.enabled) {
+              // Snap baseline to current count when newly enabled so old unread doesn't fire
+              void queueEval(async () => {
+                const owner = resolveOwnerKey();
+                const domState = readDomBadgeState();
+                const currentCount = tabKnownCount !== null ? tabKnownCount : domState.count;
+                const storedRes = await storageGet('local', [NOTICE_SOUND_RUNTIME_KEY]);
+                const prev = storedRes[NOTICE_SOUND_RUNTIME_KEY];
+                const snapState = {
+                  ...createEmptyNoticeSoundRuntime(owner, currentCount, Date.now()),
+                  playSeq: Math.max(0, Math.floor(Number(prev?.playSeq) || 0))
+                };
+                await storageSet('local', { [NOTICE_SOUND_RUNTIME_KEY]: snapState });
+              });
+            }
+          }
+          if (areaName === 'local' && changes[NOTICE_SOUND_CUSTOM_KEY]) {
+            customDataUrl = normalizeCustomSoundDataUrl(changes[NOTICE_SOUND_CUSTOM_KEY].newValue);
+          }
+        });
+      } catch (_) {}
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('bb:clear-notice-badge', () => {
+        onUnreadCleared('clear-event');
+      });
+      window.addEventListener('pagehide', () => {
+        try { lockChannel?.close(); } catch (_) {}
+      });
+    }
+
+    return {
+      attachDomBadgeObserver,
+      onWorkerCount,
+      onUnreadCleared,
+      onDomBadgeMutated
+    };
+  }
+
+  const noticeSoundEngine = createNoticeSoundEngine();
+
+  if (globalThis.__BB_EXPORT_SOUND_CORE__ === true) {
+    globalThis.__bbNoticeSoundCore = {
+      NOTICE_SOUND_DEFAULTS,
+      normalizeNoticeSoundSettings,
+      normalizeCustomSoundDataUrl,
+      parseNotificationCountValue,
+      createEmptyNoticeSoundRuntime,
+      evaluateNoticeSoundTransition
+    };
+  }
+
   function tryInjectAll() {
     const hasSub = injectSubscribeButton();
     const hasRec = injectRecommendButton();
@@ -1585,6 +2252,7 @@
       ensureBoardsDialog();
       bindPopoverObservers();
       initRecommendWorkerBridge();
+      noticeSoundEngine.attachDomBadgeObserver();
     }
     return hasSub && hasRec && hasBoards;
   }
