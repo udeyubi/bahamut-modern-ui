@@ -177,6 +177,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   const bCheck1 = await evalJs(`(async () => {
     const html = document.documentElement;
     const stage = document.getElementById('bb-bg-stage');
+    const stageRect = stage ? stage.getBoundingClientRect() : null;
     const slide = stage?.querySelector('.bb-bg-slide');
     const slideCs = slide ? getComputedStyle(slide) : null;
     const listWrap = document.querySelectorAll('.b-list-wrap')[1] || document.querySelector('.b-list-wrap');
@@ -201,6 +202,21 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
       motion: html.getAttribute('data-bb-bg-motion'),
       bgId: html.getAttribute('data-bb-bg-id'),
       hasStage: Boolean(stage && slide),
+      stageLockedToViewport: Boolean(
+        stageRect &&
+        Math.round(stageRect.width) === window.innerWidth &&
+        Math.round(stageRect.height) === window.innerHeight &&
+        Math.round(stageRect.left) === 0 &&
+        Math.round(stageRect.top) === 0
+      ),
+      stageGeom: stageRect ? {
+        w: Math.round(stageRect.width),
+        h: Math.round(stageRect.height),
+        innerW: window.innerWidth,
+        innerH: window.innerHeight,
+        clientW: html.clientWidth,
+        clientH: html.clientHeight
+      } : null,
       slideCount: stage ? stage.children.length : 0,
       slideAnim: slideCs?.animationName,
       slideRepeat: slideCs?.backgroundRepeat,
@@ -218,6 +234,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
   assert(bCheck1.active === '1' && bCheck1.glass === '1' && bCheck1.hasStage && Boolean(bCheck1.bgId), 'B.php activates double-buffered #bb-bg-stage and glass mode', bCheck1);
+  assert(bCheck1.stageLockedToViewport, '#bb-bg-stage locks to 100vw x 100vh regardless of scrollbar appearance', bCheck1.stageGeom);
   assert(bCheck1.motion === '1' && bCheck1.slideAnim === 'bb-bg-ken-burns', 'B.php runs Ken Burns slow-zoom animation on .bb-bg-slide', bCheck1);
   assert(bCheck1.monotonicZoom, 'Ken Burns scale increases monotonically without twitch or snap', bCheck1.scales);
   assert(bCheck1.slideHasOverlayFeatherAndImg && bCheck1.slideRepeat === 'no-repeat, no-repeat, no-repeat', 'B.php renders overlay + feather + image without repeat', bCheck1);
