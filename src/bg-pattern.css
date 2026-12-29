@@ -16,56 +16,56 @@ html[data-bb-bg-active="1"] {
 }
 
 /* =========================================================
- * Layer 1: Fixed Full-Viewport Wallpaper + Reading Overlay
+ * Layer 1: Fixed Full-Viewport Double-Buffered Wallpaper Stage
+ * Uses real slide layers inside #bb-bg-stage (z-index: -1) so
+ * Ken Burns slow-zoom runs continuously across crossfades with
+ * zero animation-phase snap, zero sub-pixel twitch, and 0 CLS.
  * ========================================================= */
-html[data-bb-bg-active="1"] body::before {
-  content: "";
+#bb-bg-stage {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-color: var(--bb-bg-fill-color, transparent);
-  background-image: var(--bb-bg-overlay-light, none), var(--bb-bg-feather-layer, none), var(--bb-bg-image, none);
-  background-size: 100% 100%, 100% 100%, var(--bb-bg-size, cover);
-  background-repeat: no-repeat, no-repeat, var(--bb-bg-repeat, no-repeat);
-  background-position: 0 0, 0 0, var(--bb-bg-position, center center);
+  overflow: hidden;
+  contain: strict;
+}
+
+.bb-bg-slide {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: transparent;
+  background-size: 100% 100%, 100% 100%, cover;
+  background-repeat: no-repeat, no-repeat, no-repeat;
+  background-position: 0 0, 0 0, center center;
+  opacity: 0;
+  transform: scale(1.0001);
+  transform-origin: center center;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  transition: opacity 0.6s ease;
+}
+
+.bb-bg-slide.is-visible {
   opacity: var(--bb-bg-opacity, 1);
-  will-change: opacity;
 }
 
-html[data-theme="dark"][data-bb-bg-active="1"] body::before {
-  background-image: var(--bb-bg-overlay-dark, none), var(--bb-bg-feather-layer, none), var(--bb-bg-image, none);
-}
-
-/* Optional slow Ken Burns push-in zoom (GPU-composited transform, 0 CLS) */
+/* Optional slow Ken Burns push-in zoom (pure GPU scale, zero sub-pixel jump) */
 @keyframes bb-bg-ken-burns {
   0% {
-    transform: scale(1) translate3d(0, 0, 0);
+    transform: scale(1.0001);
   }
   100% {
-    transform: scale(1.09) translate3d(-0.6%, -0.5%, 0);
+    transform: scale(1.085);
   }
 }
 
-html[data-bb-bg-active="1"][data-bb-bg-motion="1"] body::before {
-  transform-origin: center center;
+html[data-bb-bg-active="1"][data-bb-bg-motion="1"] .bb-bg-slide {
   animation: bb-bg-ken-burns 26s ease-in-out infinite alternate;
-  will-change: transform, opacity;
 }
 
-html[data-bb-bg-active="1"][data-bb-bg-motion="1"][data-bb-bg-fit="right-fill"] body::before {
+html[data-bb-bg-active="1"][data-bb-bg-motion="1"][data-bb-bg-fit="right-fill"] .bb-bg-slide {
   transform-origin: 72% 45%;
-}
-
-/* Transient crossfade layer during wallpaper rotation (0 CLS, z-index -1) */
-.bb-bg-xfade-layer {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.6s ease;
-  will-change: opacity;
 }
 
 /* =========================================================

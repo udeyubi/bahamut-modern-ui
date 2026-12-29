@@ -7,8 +7,10 @@
   let currentSettings = { ...CORE.DEFAULT_SETTINGS };
   let currentGallery = [];
   let activeImage = null;
+  let activeSlideEl = null;
   let rotateTimer = null;
   let xfadeToken = 0;
+  let pendingRender = null;
 
   function getOverlayGradients(overlay) {
     if (overlay === 'left-fade') {
@@ -34,7 +36,6 @@
       overlayLight: overlays.light,
       overlayDark: overlays.dark,
       featherLayer: 'none',
-      ar: '',
       size: 'cover',
       repeat: 'no-repeat',
       position: 'center center',
@@ -50,7 +51,6 @@
       const featherArStr = (ar * 0.3).toFixed(4);
       const imgW = `(100vh * ${arStr})`;
       const feather = `min(240px, 100vh * ${featherArStr})`;
-      out.ar = arStr;
       out.featherLayer = `linear-gradient(to left, rgba(${rgbInner}, 0) 0, rgba(${rgbInner}, 0) calc(${imgW} - ${feather}), rgba(${rgbInner}, 0.30) calc(${imgW} - ${feather} * 0.58), rgba(${rgbInner}, 0.75) calc(${imgW} - ${feather} * 0.22), rgba(${rgbInner}, 1) calc(${imgW} + 2px), rgba(${rgbInner}, 1) 100%)`;
       out.size = 'auto 100%';
       out.repeat = 'no-repeat';
@@ -70,14 +70,33 @@
     return out;
   }
 
-  function removeXfadeLayers() {
-    document.querySelectorAll('.bb-bg-xfade-layer').forEach((el) => el.remove());
+  function ensureStage() {
+    if (!document.body) return null;
+    let stage = document.getElementById('bb-bg-stage');
+    if (!stage) {
+      stage = document.createElement('div');
+      stage.id = 'bb-bg-stage';
+      stage.setAttribute('aria-hidden', 'true');
+      document.body.prepend(stage);
+    }
+    return stage;
+  }
+
+  function applySlideStyles(slideEl, vars, isDark) {
+    const overlay = isDark ? vars.overlayDark : vars.overlayLight;
+    slideEl.style.backgroundColor = vars.fillColor;
+    slideEl.style.backgroundImage = `${overlay}, ${vars.featherLayer}, ${vars.image}`;
+    slideEl.style.backgroundSize = `100% 100%, 100% 100%, ${vars.size}`;
+    slideEl.style.backgroundRepeat = `no-repeat, no-repeat, ${vars.repeat}`;
+    slideEl.style.backgroundPosition = `0 0, 0 0, ${vars.position}`;
   }
 
   function clearFromDocument() {
     xfadeToken++;
-    removeXfadeLayers();
+    pendingRender = null;
     activeImage = null;
+    activeSlideEl = null;
+    document.getElementById('bb-bg-stage')?.remove();
     const html = document.documentElement;
     if (!html) return;
     html.removeAttribute('data-bb-bg-active');
@@ -85,24 +104,13 @@
     html.removeAttribute('data-bb-bg-fit');
     html.removeAttribute('data-bb-bg-motion');
     html.removeAttribute('data-bb-bg-id');
-    const props = [
-      '--bb-bg-image',
-      '--bb-bg-overlay-light',
-      '--bb-bg-overlay-dark',
-      '--bb-bg-feather-layer',
-      '--bb-bg-ar',
-      '--bb-bg-size',
-      '--bb-bg-repeat',
-      '--bb-bg-position',
-      '--bb-bg-fill-color',
-      '--bb-bg-opacity',
-      '--bb-card-alpha',
-      '--bb-card-blur'
-    ];
-    for (const p of props) html.style.removeProperty(p);
+    for (const p of ['--bb-bg-opacity', '--bb-card-alpha', '--bb-card-blur']) {
+      html.style.removeProperty(p);
+    }
   }
 
-  function applyGlassVars(html, norm) {
+  function applyRootMeta(html, norm, imgId) {
+    html.style.setProperty('--bb-bg-opacity', String(norm.bgOpacity / 100));
     if (norm.cardOpacity < 100) {
       html.style.setProperty('--bb-card-alpha', (norm.cardOpacity / 100).toFixed(2));
       html.style.setProperty('--bb-card-blur', norm.cardBlur ? 'blur(10px) saturate(140%)' : 'none');
@@ -112,31 +120,11 @@
       html.style.removeProperty('--bb-card-alpha');
       html.style.removeProperty('--bb-card-blur');
     }
-  }
-
-  function commitImageVars(html, norm, img, vars) {
-    html.style.setProperty('--bb-bg-image', vars.image);
-    html.style.setProperty('--bb-bg-overlay-light', vars.overlayLight);
-    html.style.setProperty('--bb-bg-overlay-dark', vars.overlayDark);
-    html.style.setProperty('--bb-bg-feather-layer', vars.featherLayer);
-    if (vars.ar) html.style.setProperty('--bb-bg-ar', vars.ar);
-    else html.style.removeProperty('--bb-bg-ar');
-    html.style.setProperty('--bb-bg-size', vars.size);
-    html.style.setProperty('--bb-bg-repeat', vars.repeat);
-    html.style.setProperty('--bb-bg-position', vars.position);
-    html.style.setProperty('--bb-bg-fill-color', vars.fillColor);
-    html.style.setProperty('--bb-bg-opacity', vars.opacity);
-
-    applyGlassVars(html, norm);
     if (norm.motionEffect) html.setAttribute('data-bb-bg-motion', '1');
     else html.removeAttribute('data-bb-bg-motion');
     html.setAttribute('data-bb-bg-fit', norm.fitMode);
-    html.setAttribute('data-bb-bg-id', img.id);
+    html.setAttribute('data-bb-bg-id', imgId);
     html.setAttribute('data-bb-bg-active', '1');
-    activeImage = img;
-    try {
-      sessionStorage.setItem(CORE.LAST_PICK_SESSION_KEY, img.id);
-    } catch (_) {}
   }
 
   function preloadImage(dataUrl) {
@@ -162,45 +150,104 @@
       return;
     }
 
+    if (!document.body) {
+      pendingRender = { norm, img, crossfade: false };
+      return;
+    }
+
+    const stage = ensureStage();
+    if (!stage) return;
+
     const vars = computeLayerVars(norm, img);
-    const shouldXfade = crossfade && document.body && activeImage && activeImage.id !== img.id;
-    if (!shouldXfade) {
-      xfadeToken++;
-      removeXfadeLayers();
-      commitImageVars(html, norm, img, vars);
+    const isDark = html.getAttribute('data-theme') === 'dark';
+
+    // Same image already displayed: update styling in-place with zero animation restart or twitch
+    if (activeSlideEl && activeSlideEl.isConnected && activeImage && activeImage.id === img.id) {
+      applyRootMeta(html, norm, img.id);
+      applySlideStyles(activeSlideEl, vars, isDark);
+      activeImage = img;
       return;
     }
 
     const token = ++xfadeToken;
-    await preloadImage(img.dataUrl);
-    if (token !== xfadeToken || !document.body) return;
+    const shouldXfade = Boolean(crossfade && activeSlideEl && activeSlideEl.isConnected);
+    if (shouldXfade) {
+      await preloadImage(img.dataUrl);
+      if (token !== xfadeToken || !document.body) return;
+    }
 
-    removeXfadeLayers();
-    const isDark = html.getAttribute('data-theme') === 'dark';
-    const overlay = isDark ? vars.overlayDark : vars.overlayLight;
-    const durationMs = norm.rotateIntervalSec <= 3 ? 350 : 600;
-    const layer = document.createElement('div');
-    layer.className = 'bb-bg-xfade-layer';
-    layer.style.transitionDuration = `${durationMs}ms`;
-    layer.style.backgroundColor = vars.fillColor;
-    layer.style.backgroundImage = `${overlay}, ${vars.featherLayer}, ${vars.image}`;
-    layer.style.backgroundSize = `100% 100%, 100% 100%, ${vars.size}`;
-    layer.style.backgroundRepeat = `no-repeat, no-repeat, ${vars.repeat}`;
-    layer.style.backgroundPosition = `0 0, 0 0, ${vars.position}`;
-    document.body.appendChild(layer);
+    const nextSlide = document.createElement('div');
+    nextSlide.className = 'bb-bg-slide';
+    nextSlide.dataset.bgId = img.id;
+    applySlideStyles(nextSlide, vars, isDark);
 
-    // Force layout before transitioning opacity for smooth fade-in
-    void layer.offsetWidth;
-    layer.style.opacity = vars.opacity;
+    const prevSlide = activeSlideEl;
+    applyRootMeta(html, norm, img.id);
 
-    setTimeout(() => {
-      if (token !== xfadeToken) {
-        layer.remove();
-        return;
+    if (!shouldXfade) {
+      nextSlide.style.transition = 'none';
+      nextSlide.classList.add('is-visible');
+      stage.replaceChildren(nextSlide);
+      // Restore transition for any subsequent opacity adjustments
+      void nextSlide.offsetWidth;
+      nextSlide.style.removeProperty('transition');
+      activeSlideEl = nextSlide;
+      activeImage = img;
+    } else {
+      const durationMs = norm.rotateIntervalSec <= 3 ? 350 : 600;
+      nextSlide.style.transitionDuration = `${durationMs}ms`;
+      stage.appendChild(nextSlide);
+      // Trigger fade-in while nextSlide already runs Ken Burns continuously from frame 0
+      void nextSlide.offsetWidth;
+      nextSlide.classList.add('is-visible');
+      activeSlideEl = nextSlide;
+      activeImage = img;
+
+      setTimeout(() => {
+        if (prevSlide && prevSlide !== activeSlideEl) {
+          prevSlide.remove();
+        }
+        // Clean up any stale slides left behind from rapid switching
+        for (const child of Array.from(stage.children)) {
+          if (child !== activeSlideEl && token === xfadeToken) {
+            child.remove();
+          }
+        }
+      }, durationMs + 50);
+    }
+
+    try {
+      sessionStorage.setItem(CORE.LAST_PICK_SESSION_KEY, img.id);
+    } catch (_) {}
+  }
+
+  // Mount deferred render as soon as <body> is parsed at document_start -> DOMContentLoaded
+  if (!document.body) {
+    const bodyObserver = new MutationObserver(() => {
+      if (!document.body) return;
+      bodyObserver.disconnect();
+      if (pendingRender) {
+        const job = pendingRender;
+        pendingRender = null;
+        void applyImage(job.norm, job.img, { crossfade: false });
       }
-      commitImageVars(html, norm, img, vars);
-      layer.remove();
-    }, durationMs + 40);
+    });
+    bodyObserver.observe(document.documentElement, { childList: true });
+  }
+
+  // Keep reading overlay synced if html[data-theme] toggles dynamically
+  if (document.documentElement) {
+    const themeObserver = new MutationObserver(() => {
+      if (activeSlideEl && activeSlideEl.isConnected && activeImage && currentSettings.enabled) {
+        const vars = computeLayerVars(currentSettings, activeImage);
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        applySlideStyles(activeSlideEl, vars, isDark);
+      }
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme']
+    });
   }
 
   function resolveInitialImage(norm, gallery) {
@@ -264,7 +311,6 @@
     } else if (currentSettings.rotateMode === 'fixed') {
       target = currentGallery.find((i) => i.id === currentSettings.activeImageId) || currentGallery[0];
     } else if (activeImage && currentGallery.some((i) => i.id === activeImage.id)) {
-      // If user explicitly clicked a different activeImageId in popup, honor it with crossfade
       if (currentSettings.activeImageId && currentSettings.activeImageId !== activeImage.id) {
         const chosen = currentGallery.find((i) => i.id === currentSettings.activeImageId);
         target = chosen || activeImage;

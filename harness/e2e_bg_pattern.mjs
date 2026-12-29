@@ -174,32 +174,53 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/B.php?bsn=60030' });
   await sleep(1800);
 
-  const bCheck1 = await evalJs(`(() => {
+  const bCheck1 = await evalJs(`(async () => {
     const html = document.documentElement;
-    const before = getComputedStyle(document.body, '::before');
+    const stage = document.getElementById('bb-bg-stage');
+    const slide = stage?.querySelector('.bb-bg-slide');
+    const slideCs = slide ? getComputedStyle(slide) : null;
     const listWrap = document.querySelectorAll('.b-list-wrap')[1] || document.querySelector('.b-list-wrap');
     const row = document.querySelector('.b-list-wrap .b-list__row');
     const modBox = document.querySelector('#BH-slave .FM-rbox14');
     const chatBox = document.querySelector('#BH-slave .now_chatroom-container');
+
+    const parseScale = (t) => {
+      if (!t || t === 'none') return 1;
+      const m = t.match(/matrix\\(([^,]+)/);
+      return m ? parseFloat(m[1]) : 1;
+    };
+    const s0 = parseScale(slide ? getComputedStyle(slide).transform : '');
+    await new Promise((r) => setTimeout(r, 450));
+    const s1 = parseScale(slide ? getComputedStyle(slide).transform : '');
+    await new Promise((r) => setTimeout(r, 450));
+    const s2 = parseScale(slide ? getComputedStyle(slide).transform : '');
+
     return {
       active: html.getAttribute('data-bb-bg-active'),
       glass: html.getAttribute('data-bb-bg-glass'),
       motion: html.getAttribute('data-bb-bg-motion'),
       bgId: html.getAttribute('data-bb-bg-id'),
-      beforeAnim: before.animationName,
-      beforeRepeat: before.backgroundRepeat,
-      beforeHasOverlayFeatherAndImg:
-        before.backgroundImage.split('linear-gradient(').length === 3 &&
-        before.backgroundImage.includes('data:image/'),
+      hasStage: Boolean(stage && slide),
+      slideCount: stage ? stage.children.length : 0,
+      slideAnim: slideCs?.animationName,
+      slideRepeat: slideCs?.backgroundRepeat,
+      slideHasOverlayFeatherAndImg: Boolean(
+        slideCs &&
+        slideCs.backgroundImage.split('linear-gradient(').length === 3 &&
+        slideCs.backgroundImage.includes('data:image/')
+      ),
+      scales: [s0, s1, s2],
+      monotonicZoom: s0 >= 1 && s1 > s0 && s2 > s1,
       listBg: listWrap ? getComputedStyle(listWrap).backgroundColor : null,
       rowBg: row ? getComputedStyle(row).backgroundColor : null,
       modBg: modBox ? getComputedStyle(modBox).backgroundColor : null,
       chatBg: chatBox ? getComputedStyle(chatBox).backgroundColor : null
     };
   })()`);
-  assert(bCheck1.active === '1' && bCheck1.glass === '1' && Boolean(bCheck1.bgId), 'B.php activates gallery wallpaper and glass mode', bCheck1);
-  assert(bCheck1.motion === '1' && bCheck1.beforeAnim === 'bb-bg-ken-burns', 'B.php runs Ken Burns slow-zoom animation when motionEffect is enabled', bCheck1);
-  assert(bCheck1.beforeHasOverlayFeatherAndImg && bCheck1.beforeRepeat === 'no-repeat, no-repeat, no-repeat', 'B.php renders overlay + feather + image without repeat', bCheck1);
+  assert(bCheck1.active === '1' && bCheck1.glass === '1' && bCheck1.hasStage && Boolean(bCheck1.bgId), 'B.php activates double-buffered #bb-bg-stage and glass mode', bCheck1);
+  assert(bCheck1.motion === '1' && bCheck1.slideAnim === 'bb-bg-ken-burns', 'B.php runs Ken Burns slow-zoom animation on .bb-bg-slide', bCheck1);
+  assert(bCheck1.monotonicZoom, 'Ken Burns scale increases monotonically without twitch or snap', bCheck1.scales);
+  assert(bCheck1.slideHasOverlayFeatherAndImg && bCheck1.slideRepeat === 'no-repeat, no-repeat, no-repeat', 'B.php renders overlay + feather + image without repeat', bCheck1);
   assert(bCheck1.listBg?.startsWith('rgba(') && bCheck1.rowBg === 'rgba(0, 0, 0, 0)', 'B.php list wrap translucent & rows transparent', bCheck1);
   assert(!bCheck1.modBg || bCheck1.modBg.startsWith('rgba('), 'B.php moderator box translucent', bCheck1);
   assert(!bCheck1.chatBg || bCheck1.chatBg.startsWith('rgba('), 'B.php chatroom translucent', bCheck1);
