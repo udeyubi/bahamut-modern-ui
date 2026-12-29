@@ -1106,6 +1106,39 @@ html[data-theme="dark"] .bb-notice-dialog-body .bb-x-right .sort-reply:hover {
   box-sizing: border-box !important;
 }
 
+/* Reserve exact 44px card slot while hiding raw native content until initModeratorBar() finishes */
+@keyframes bb-mod-unenhanced-failsafe {
+  0%, 99% {
+    opacity: 0;
+    visibility: hidden;
+  }
+  100% {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@keyframes bb-mod-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master:has(a > img):not(.bb-mod-bar) {
+  opacity: 0;
+  visibility: hidden;
+  animation: bb-mod-unenhanced-failsafe 1.8s linear forwards;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar {
+  opacity: 1;
+  visibility: visible;
+  animation: bb-mod-fade-in 0.14s ease both;
+}
+
 #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-bar-title {
   display: inline-flex;
   align-items: baseline;

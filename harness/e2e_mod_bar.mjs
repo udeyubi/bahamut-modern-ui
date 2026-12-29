@@ -26,6 +26,7 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
     const moreBtn = bar?.querySelector('.bb-mod-more-btn');
     const barRect = bar ? bar.getBoundingClientRect() : null;
     const avRect = avatars[0] ? avatars[0].getBoundingClientRect() : null;
+    const barCs = bar ? getComputedStyle(bar) : null;
     return {
       enhanced: bar?.dataset?.bbModEnhanced === '1',
       titleText: title?.textContent?.replace(/\\s+/g, '') || '',
@@ -35,13 +36,15 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
       preservesGamercard: Boolean(firstImg && firstImg.getAttribute('data-gamercard-userid')),
       barHeight: barRect ? Math.round(barRect.height) : null,
       barOverflowX: bar ? Math.max(0, bar.scrollWidth - bar.clientWidth) : null,
+      barOpacity: barCs ? parseFloat(barCs.opacity) : null,
+      barVisibility: barCs?.visibility || null,
       avatarW: avRect ? Math.round(avRect.width) : null,
       avatarH: avRect ? Math.round(avRect.height) : null,
       avatarRadius: avatars[0] ? getComputedStyle(avatars[0]).borderRadius : null
     };
   })()`);
 
-  assert(bMod.enhanced, 'B.php enhances .FM-rbox14-master into .bb-mod-bar', bMod);
+  assert(bMod.enhanced && bMod.barOpacity === 1 && bMod.barVisibility === 'visible', 'B.php enhances .FM-rbox14-master into visible .bb-mod-bar', bMod);
   assert(bMod.titleText === `板務人員(${bMod.avatarCount})`, 'Bar displays text-only title 板務人員 (N)', bMod);
   assert(bMod.preservesGamercard, 'Preserves native img.gamercard[data-gamercard-userid]', bMod);
   assert(bMod.barHeight === 44 && bMod.barOverflowX === 0, 'Bar locks to 44px single-row with 0px horizontal overflow', bMod);
@@ -75,6 +78,12 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
         if (!firstImg) return;
         master.dataset.__e2eSeeded = '1';
         mo.disconnect();
+        const preCs = getComputedStyle(master);
+        window.__bbModPreEnhance = {
+          height: Math.round(master.getBoundingClientRect().height),
+          visibility: preCs.visibility,
+          opacity: parseFloat(preCs.opacity)
+        };
         const src = firstImg.getAttribute('src');
         const extra = ['mod_two', 'mod_three', 'mod_four', 'mod_five', 'mod_six', 'mod_seven', 'mod_eight', 'mod_nine'];
         for (const id of extra) {
@@ -110,10 +119,19 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
       moreText: moreBtn?.textContent?.trim() || '',
       overlaps: Boolean(r0 && r1 && r1.left < r0.right),
       barHeight: Math.round(master.getBoundingClientRect().height),
-      barOverflowX: Math.max(0, master.scrollWidth - master.clientWidth)
+      barOverflowX: Math.max(0, master.scrollWidth - master.clientWidth),
+      preEnhance: window.__bbModPreEnhance || null
     };
   })()`);
 
+  assert(
+    overflowSetup.preEnhance &&
+    overflowSetup.preEnhance.height === 44 &&
+    overflowSetup.preEnhance.visibility === 'hidden' &&
+    overflowSetup.preEnhance.opacity === 0,
+    'Reserves 44px height while hiding raw native content before enhancement (zero FOUC)',
+    overflowSetup.preEnhance
+  );
   assert(overflowSetup.ok && overflowSetup.titleText === '板務人員(9)', '9-moderator bar renders 板務人員 (9)', overflowSetup);
   assert(overflowSetup.visibleAvatars === 6 && overflowSetup.moreText === '+3', 'Caps inline avatars at 6 and shows +3 overflow button', overflowSetup);
   assert(overflowSetup.overlaps, 'Adjacent circular avatars overlap cleanly as a stack', overflowSetup);
