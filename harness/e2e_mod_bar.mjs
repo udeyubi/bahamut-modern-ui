@@ -51,6 +51,34 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
   assert(bMod.avatarW === 24 && bMod.avatarH === 24 && bMod.avatarRadius === '50%', 'Avatars render as 24x24 circles', bMod);
   assert(!bMod.hasMoreBtn, 'No +K button when moderator count <= 6', bMod);
 
+  // 1b. Click (N) count button via realClick and verify dialog opens even when moderator count <= 6
+  await realClick('#BH-slave .bb-mod-count');
+  await sleep(220);
+  const countDialogOpen = await evalJs(`(() => {
+    const bd = document.querySelector('.bb-mod-dialog-backdrop');
+    const title = bd?.querySelector('.bb-mod-dialog-title')?.textContent?.trim() || '';
+    const items = bd?.querySelectorAll('.bb-mod-dialog-item') || [];
+    const cs = bd ? getComputedStyle(bd) : null;
+    return {
+      isOpen: bd?.classList.contains('bb-open'),
+      opacity: cs ? parseFloat(cs.opacity) : 0,
+      title,
+      itemCount: items.length
+    };
+  })()`);
+  assert(
+    countDialogOpen.isOpen &&
+      countDialogOpen.opacity > 0.9 &&
+      countDialogOpen.title === `板務人員 (${bMod.avatarCount})` &&
+      countDialogOpen.itemCount === bMod.avatarCount,
+    'Clicking (N) count button opens moderator dialog even when count <= 6',
+    countDialogOpen
+  );
+  await realKey('Escape');
+  await sleep(260);
+  const countDialogClosed = await evalJs(`!document.querySelector('.bb-mod-dialog-backdrop')?.classList.contains('bb-open')`);
+  assert(countDialogClosed, 'Escape closes dialog opened from (N) count button');
+
   await screenshot('harness/.artifacts/verify_mod_bar_bpage.png');
 
   // 2. Navigate to C.php and confirm moderator bar also enhances cleanly there

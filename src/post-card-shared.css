@@ -1156,13 +1156,44 @@ html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-
 }
 
 #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-family: inherit;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.2;
   color: #64748b;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:hover {
+  color: #117e96;
+  background: rgba(17, 126, 150, 0.1);
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:focus-visible {
+  outline: 2px solid #117e96;
+  outline-offset: 1px;
 }
 
 html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count {
   color: #9ea0a8;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:hover {
+  color: #22b8cf;
+  background: rgba(34, 184, 207, 0.14);
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:focus-visible {
+  outline-color: #22b8cf;
 }
 
 #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatars {

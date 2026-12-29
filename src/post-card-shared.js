@@ -865,10 +865,18 @@
     titleEl.className = 'bb-mod-bar-title';
     const labelSpan = document.createElement('span');
     labelSpan.textContent = '板務人員';
-    const countSpan = document.createElement('span');
-    countSpan.className = 'bb-mod-count';
-    countSpan.textContent = `(${mods.length})`;
-    titleEl.append(labelSpan, countSpan);
+    const countBtn = document.createElement('button');
+    countBtn.type = 'button';
+    countBtn.className = 'bb-mod-count';
+    countBtn.textContent = `(${mods.length})`;
+    countBtn.title = `檢視全部 ${mods.length} 位板務人員`;
+    countBtn.setAttribute('aria-label', countBtn.title);
+    countBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      ensureModeratorDialog()?.open(mods);
+    });
+    titleEl.append(labelSpan, countBtn);
 
     const avatarsEl = document.createElement('div');
     avatarsEl.className = 'bb-mod-avatars';
