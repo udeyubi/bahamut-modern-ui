@@ -37,6 +37,26 @@ html[data-theme="dark"][data-bb-bg-active="1"] body::before {
   background-image: var(--bb-bg-overlay-dark, none), var(--bb-bg-feather-layer, none), var(--bb-bg-image, none);
 }
 
+/* Optional slow Ken Burns push-in zoom (GPU-composited transform, 0 CLS) */
+@keyframes bb-bg-ken-burns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.09) translate3d(-0.6%, -0.5%, 0);
+  }
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-motion="1"] body::before {
+  transform-origin: center center;
+  animation: bb-bg-ken-burns 26s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-motion="1"][data-bb-bg-fit="right-fill"] body::before {
+  transform-origin: 72% 45%;
+}
+
 /* Transient crossfade layer during wallpaper rotation (0 CLS, z-index -1) */
 .bb-bg-xfade-layer {
   position: fixed;

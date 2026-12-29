@@ -37,17 +37,23 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   await sleep(600);
 
   const popupInit = await evalJs(`(() => ({
+    tabCount: document.querySelectorAll('.bb-tab[role="tab"]').length,
+    tabLabels: Array.from(document.querySelectorAll('.bb-tab[role="tab"]')).map((b) => b.textContent.trim()),
+    personalizeHiddenInitially: document.getElementById('tabPanelPersonalize')?.hidden,
     hasSection: Boolean(document.getElementById('bgPatternSection')),
     enabledChecked: document.getElementById('bgEnabledToggle')?.checked,
     subHidden: document.getElementById('bgPatternSubSettings')?.hidden,
     badge: document.getElementById('bgPatternCurrentLabel')?.textContent?.trim(),
     overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth
   }))()`);
+  assert(popupInit.tabCount === 4 && popupInit.tabLabels[1] === '個人化', 'Popup renders 4 tabs with 個人化 as tab 2', popupInit);
+  assert(popupInit.personalizeHiddenInitially === true, '個人化 panel starts hidden while 一般設定 is active', popupInit);
   assert(popupInit.hasSection && popupInit.enabledChecked === false && popupInit.subHidden === true, 'Background gallery starts disabled', popupInit);
   assert(!popupInit.overflowX, 'Popup has zero horizontal overflow', popupInit);
 
-  await evalJs(`document.getElementById('bgPatternSection')?.scrollIntoView({ block: 'center' })`);
-  await sleep(150);
+  // Switch to 個人化 tab via realClick
+  await realClick('#tabBtnPersonalize');
+  await sleep(180);
   await realClick('label[for="bgEnabledToggle"]');
   await sleep(250);
 
@@ -85,6 +91,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
         bgOpacity: 100,
         cardOpacity: 72,
         cardBlur: true,
+        motionEffect: true,
         rotateMode: 'interval',
         rotateIntervalSec: 30,
         rotateShuffle: true,
@@ -177,7 +184,9 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     return {
       active: html.getAttribute('data-bb-bg-active'),
       glass: html.getAttribute('data-bb-bg-glass'),
+      motion: html.getAttribute('data-bb-bg-motion'),
       bgId: html.getAttribute('data-bb-bg-id'),
+      beforeAnim: before.animationName,
       beforeRepeat: before.backgroundRepeat,
       beforeHasOverlayFeatherAndImg:
         before.backgroundImage.split('linear-gradient(').length === 3 &&
@@ -189,6 +198,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
   assert(bCheck1.active === '1' && bCheck1.glass === '1' && Boolean(bCheck1.bgId), 'B.php activates gallery wallpaper and glass mode', bCheck1);
+  assert(bCheck1.motion === '1' && bCheck1.beforeAnim === 'bb-bg-ken-burns', 'B.php runs Ken Burns slow-zoom animation when motionEffect is enabled', bCheck1);
   assert(bCheck1.beforeHasOverlayFeatherAndImg && bCheck1.beforeRepeat === 'no-repeat, no-repeat, no-repeat', 'B.php renders overlay + feather + image without repeat', bCheck1);
   assert(bCheck1.listBg?.startsWith('rgba(') && bCheck1.rowBg === 'rgba(0, 0, 0, 0)', 'B.php list wrap translucent & rows transparent', bCheck1);
   assert(!bCheck1.modBg || bCheck1.modBg.startsWith('rgba('), 'B.php moderator box translucent', bCheck1);

@@ -83,6 +83,7 @@
     html.removeAttribute('data-bb-bg-active');
     html.removeAttribute('data-bb-bg-glass');
     html.removeAttribute('data-bb-bg-fit');
+    html.removeAttribute('data-bb-bg-motion');
     html.removeAttribute('data-bb-bg-id');
     const props = [
       '--bb-bg-image',
@@ -127,6 +128,8 @@
     html.style.setProperty('--bb-bg-opacity', vars.opacity);
 
     applyGlassVars(html, norm);
+    if (norm.motionEffect) html.setAttribute('data-bb-bg-motion', '1');
+    else html.removeAttribute('data-bb-bg-motion');
     html.setAttribute('data-bb-bg-fit', norm.fitMode);
     html.setAttribute('data-bb-bg-id', img.id);
     html.setAttribute('data-bb-bg-active', '1');

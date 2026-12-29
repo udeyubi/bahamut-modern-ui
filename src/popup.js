@@ -15,7 +15,7 @@ const KEYS = {
 };
 
 const ACTIVE_TAB_STORAGE_KEY = 'bb_popup_active_tab';
-const TAB_IDS = ['general', 'blacklist', 'uploader'];
+const TAB_IDS = ['general', 'personalize', 'blacklist', 'uploader'];
 
 const AD_SETTINGS_KEY = 'bb_asset_drawer_settings';
 const AD_DEFAULT_SETTINGS = Object.freeze({
@@ -121,6 +121,7 @@ const bgRotateShuffleToggle = document.getElementById('bgRotateShuffleToggle');
 const bgCustomFitSelect = document.getElementById('bgCustomFitSelect');
 const bgRightFillCredit = document.getElementById('bgRightFillCredit');
 const bgOverlaySelect = document.getElementById('bgOverlaySelect');
+const bgMotionToggle = document.getElementById('bgMotionToggle');
 const bgOpacityInput = document.getElementById('bgOpacityInput');
 const bgOpacityVal = document.getElementById('bgOpacityVal');
 const bgCardOpacityInput = document.getElementById('bgCardOpacityInput');
@@ -205,6 +206,7 @@ let bgSettings = BG_CORE
       bgOpacity: 100,
       cardOpacity: 78,
       cardBlur: true,
+      motionEffect: false,
       rotateMode: 'fixed',
       rotateIntervalSec: 30,
       rotateShuffle: true,
@@ -510,6 +512,7 @@ function renderBgSettings(nextSettings) {
   if (bgCustomFitSelect) bgCustomFitSelect.value = bgSettings.fitMode;
   if (bgRightFillCredit) bgRightFillCredit.hidden = bgSettings.fitMode !== 'right-fill';
   if (bgOverlaySelect) bgOverlaySelect.value = bgSettings.overlay;
+  if (bgMotionToggle) bgMotionToggle.checked = bgSettings.motionEffect;
   if (bgOpacityInput) bgOpacityInput.value = String(bgSettings.bgOpacity);
   if (bgOpacityVal) bgOpacityVal.textContent = `${bgSettings.bgOpacity}%`;
   if (bgCardOpacityInput) bgCardOpacityInput.value = String(bgSettings.cardOpacity);
@@ -1578,6 +1581,10 @@ bgCustomFitSelect?.addEventListener('change', () => {
 
 bgOverlaySelect?.addEventListener('change', () => {
   saveBgSettings({ overlay: bgOverlaySelect.value });
+});
+
+bgMotionToggle?.addEventListener('change', () => {
+  saveBgSettings({ motionEffect: bgMotionToggle.checked });
 });
 
 bgOpacityInput?.addEventListener('input', () => {

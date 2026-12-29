@@ -58,6 +58,16 @@
           type="button"
           class="bb-tab"
           role="tab"
+          id="tabBtnPersonalize"
+          aria-selected="false"
+          aria-controls="tabPanelPersonalize"
+          data-tab="personalize"
+          tabindex="-1"
+        >個人化</button>
+        <button
+          type="button"
+          class="bb-tab"
+          role="tab"
           id="tabBtnBlacklist"
           aria-selected="false"
           aria-controls="tabPanelBlacklist"
@@ -156,6 +166,101 @@
           </div>
         </section>
 
+        <section class="bb-card" id="noticeSoundSection">
+          <div class="bb-card-head">通知音效</div>
+
+          <label class="bb-row" for="noticeSoundEnabledToggle">
+            <div class="bb-row-text">
+              <div class="bb-row-title">啟用通知音效</div>
+              <div class="bb-row-desc">收到新通知並達設定門檻時自動播放提示音</div>
+            </div>
+            <span class="bb-switch">
+              <input type="checkbox" id="noticeSoundEnabledToggle" />
+              <span class="bb-switch-track"></span>
+            </span>
+          </label>
+
+          <div class="bb-blk-sub" id="noticeSoundSubSettings" hidden>
+            <div class="bb-sound-file-block">
+              <div class="bb-sound-file-head">
+                <div class="bb-row-text">
+                  <div class="bb-row-title">音效檔案</div>
+                  <div class="bb-sound-current" id="noticeSoundFileLabel" title="內建預設提示音">內建預設提示音</div>
+                </div>
+                <button type="button" class="bb-btn-secondary bb-sound-test-btn" id="noticeSoundTestBtn">試聽</button>
+              </div>
+              <div class="bb-sound-file-actions">
+                <input
+                  type="file"
+                  id="noticeSoundFileInput"
+                  class="bb-sr-only"
+                  accept="audio/*"
+                />
+                <button type="button" class="bb-btn-secondary" id="noticeSoundChooseBtn">選擇音效檔</button>
+                <button type="button" class="bb-btn-secondary" id="noticeSoundResetBtn" disabled>恢復預設</button>
+              </div>
+              <div class="bb-sound-hint">支援 MP3 / WAV / OGG / M4A 等音訊格式（上限 2 MB）</div>
+              <div class="bb-sound-status" id="noticeSoundStatus" role="status" aria-live="polite"></div>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="noticeSoundThresholdInput">
+                <div class="bb-row-title">累積通知門檻</div>
+                <div class="bb-row-desc">新通知累積達此數量時播放一次提示音（1–99 則）</div>
+              </label>
+              <div class="bb-num-wrap">
+                <input
+                  type="number"
+                  class="bb-num-input"
+                  id="noticeSoundThresholdInput"
+                  min="1"
+                  max="99"
+                  step="1"
+                  value="1"
+                />
+                <span class="bb-num-unit">則</span>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="noticeSoundVolumeInput">
+                <div class="bb-row-title">提示音量</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="noticeSoundVolumeInput"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value="70"
+                  aria-label="提示音量"
+                />
+                <span class="bb-sound-volume-val" id="noticeSoundVolumeVal">70%</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Beta Disclaimer Card -->
+        <div class="bb-notice-card">
+          <div class="bb-notice-title">測試開發階段提醒</div>
+          <p class="bb-notice-body">
+            若須進行<strong>板務管理等重要決策操作</strong>，建議先關閉上方「啟用現代化介面」並重新整理，暫時切換回巴哈姆特原版介面。
+          </p>
+        </div>
+      </div>
+
+      <!-- Tab Panel 2: Personalize -->
+      <div
+        class="bb-tab-panel"
+        role="tabpanel"
+        id="tabPanelPersonalize"
+        aria-labelledby="tabBtnPersonalize"
+        data-panel="personalize"
+        hidden
+      >
         <section class="bb-card" id="bgPatternSection">
           <div class="bb-card-head bb-bg-head">
             <span>自訂背景圖片</span>
@@ -293,6 +398,17 @@
               </select>
             </div>
 
+            <label class="bb-row bb-row-compact" for="bgMotionToggle">
+              <div class="bb-row-text">
+                <div class="bb-row-title">背景緩慢拉近動畫</div>
+                <div class="bb-row-desc">仿遊戲／動畫載入畫面的緩慢推鏡縮放，單張圖也不單調</div>
+              </div>
+              <span class="bb-switch">
+                <input type="checkbox" id="bgMotionToggle" />
+                <span class="bb-switch-track"></span>
+              </span>
+            </label>
+
             <div class="bb-row bb-row-select bb-sound-volume-row">
               <label class="bb-row-text" for="bgOpacityInput">
                 <div class="bb-row-title">背景強度</div>
@@ -344,94 +460,9 @@
             </label>
           </div>
         </section>
-
-        <section class="bb-card" id="noticeSoundSection">
-          <div class="bb-card-head">通知音效</div>
-
-          <label class="bb-row" for="noticeSoundEnabledToggle">
-            <div class="bb-row-text">
-              <div class="bb-row-title">啟用通知音效</div>
-              <div class="bb-row-desc">收到新通知並達設定門檻時自動播放提示音</div>
-            </div>
-            <span class="bb-switch">
-              <input type="checkbox" id="noticeSoundEnabledToggle" />
-              <span class="bb-switch-track"></span>
-            </span>
-          </label>
-
-          <div class="bb-blk-sub" id="noticeSoundSubSettings" hidden>
-            <div class="bb-sound-file-block">
-              <div class="bb-sound-file-head">
-                <div class="bb-row-text">
-                  <div class="bb-row-title">音效檔案</div>
-                  <div class="bb-sound-current" id="noticeSoundFileLabel" title="內建預設提示音">內建預設提示音</div>
-                </div>
-                <button type="button" class="bb-btn-secondary bb-sound-test-btn" id="noticeSoundTestBtn">試聽</button>
-              </div>
-              <div class="bb-sound-file-actions">
-                <input
-                  type="file"
-                  id="noticeSoundFileInput"
-                  class="bb-sr-only"
-                  accept="audio/*"
-                />
-                <button type="button" class="bb-btn-secondary" id="noticeSoundChooseBtn">選擇音效檔</button>
-                <button type="button" class="bb-btn-secondary" id="noticeSoundResetBtn" disabled>恢復預設</button>
-              </div>
-              <div class="bb-sound-hint">支援 MP3 / WAV / OGG / M4A 等音訊格式（上限 2 MB）</div>
-              <div class="bb-sound-status" id="noticeSoundStatus" role="status" aria-live="polite"></div>
-            </div>
-
-            <div class="bb-row bb-row-select">
-              <label class="bb-row-text" for="noticeSoundThresholdInput">
-                <div class="bb-row-title">累積通知門檻</div>
-                <div class="bb-row-desc">新通知累積達此數量時播放一次提示音（1–99 則）</div>
-              </label>
-              <div class="bb-num-wrap">
-                <input
-                  type="number"
-                  class="bb-num-input"
-                  id="noticeSoundThresholdInput"
-                  min="1"
-                  max="99"
-                  step="1"
-                  value="1"
-                />
-                <span class="bb-num-unit">則</span>
-              </div>
-            </div>
-
-            <div class="bb-row bb-row-select bb-sound-volume-row">
-              <label class="bb-row-text" for="noticeSoundVolumeInput">
-                <div class="bb-row-title">提示音量</div>
-              </label>
-              <div class="bb-sound-volume-wrap">
-                <input
-                  type="range"
-                  class="bb-sound-range"
-                  id="noticeSoundVolumeInput"
-                  min="0"
-                  max="100"
-                  step="5"
-                  value="70"
-                  aria-label="提示音量"
-                />
-                <span class="bb-sound-volume-val" id="noticeSoundVolumeVal">70%</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Beta Disclaimer Card -->
-        <div class="bb-notice-card">
-          <div class="bb-notice-title">測試開發階段提醒</div>
-          <p class="bb-notice-body">
-            若須進行<strong>板務管理等重要決策操作</strong>，建議先關閉上方「啟用現代化介面」並重新整理，暫時切換回巴哈姆特原版介面。
-          </p>
-        </div>
       </div>
 
-      <!-- Tab Panel 2: Blacklist Detector -->
+      <!-- Tab Panel 3: Blacklist Detector -->
       <div
         class="bb-tab-panel"
         role="tabpanel"

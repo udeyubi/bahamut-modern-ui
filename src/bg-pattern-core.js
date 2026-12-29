@@ -26,6 +26,7 @@
     bgOpacity: 100,         // 20..100
     cardOpacity: 78,        // 35..100
     cardBlur: true,         // Frosted glass backdrop-filter on content cards
+    motionEffect: false,    // Slow Ken Burns push-in zoom animation
     rotateMode: 'fixed',    // 'fixed' | 'per-load' | 'interval'
     rotateIntervalSec: 30,  // Discrete stop from ROTATE_INTERVAL_STEPS (1s..30m)
     rotateShuffle: true,    // Random order in interval mode
@@ -76,6 +77,7 @@
     const bgOpacity = clampInt(src.bgOpacity ?? src.opacity, 20, 100, DEFAULT_SETTINGS.bgOpacity);
     const cardOpacity = clampInt(src.cardOpacity, 35, 100, DEFAULT_SETTINGS.cardOpacity);
     const cardBlur = typeof src.cardBlur === 'boolean' ? src.cardBlur : DEFAULT_SETTINGS.cardBlur;
+    const motionEffect = typeof src.motionEffect === 'boolean' ? src.motionEffect : DEFAULT_SETTINGS.motionEffect;
     const rotateMode = ROTATE_MODES.includes(src.rotateMode) ? src.rotateMode : DEFAULT_SETTINGS.rotateMode;
     const rawSec = src.rotateIntervalSec != null
       ? Number(src.rotateIntervalSec)
@@ -92,6 +94,7 @@
       bgOpacity,
       cardOpacity,
       cardBlur,
+      motionEffect,
       rotateMode,
       rotateIntervalSec,
       rotateShuffle,
