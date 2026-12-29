@@ -1263,3 +1263,13 @@ body {
 .bb-bg-preview-box:not(.is-empty) .bb-bg-preview-placeholder {
   display: none;
 }
+
+.bb-bg-credit-link {
+  color: var(--bb-accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.bb-bg-credit-link:hover {
+  text-decoration: underline;
+}

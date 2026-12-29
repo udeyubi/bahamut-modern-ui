@@ -107,6 +107,7 @@ const bgCustomFileInput = document.getElementById('bgCustomFileInput');
 const bgCustomChooseBtn = document.getElementById('bgCustomChooseBtn');
 const bgCustomClearBtn = document.getElementById('bgCustomClearBtn');
 const bgCustomFitSelect = document.getElementById('bgCustomFitSelect');
+const bgRightFillCredit = document.getElementById('bgRightFillCredit');
 const bgOverlaySelect = document.getElementById('bgOverlaySelect');
 const bgOpacityInput = document.getElementById('bgOpacityInput');
 const bgOpacityVal = document.getElementById('bgOpacityVal');
@@ -333,6 +334,7 @@ function renderBgSettings(nextSettings) {
   if (bgEnabledToggle) bgEnabledToggle.checked = bgSettings.enabled;
   if (bgPatternSubSettings) bgPatternSubSettings.hidden = !bgSettings.enabled;
   if (bgCustomFitSelect) bgCustomFitSelect.value = bgSettings.fitMode;
+  if (bgRightFillCredit) bgRightFillCredit.hidden = bgSettings.fitMode !== 'right-fill';
   if (bgOverlaySelect) bgOverlaySelect.value = bgSettings.overlay;
   if (bgOpacityInput) bgOpacityInput.value = String(bgSettings.bgOpacity);
   if (bgOpacityVal) bgOpacityVal.textContent = `${bgSettings.bgOpacity}%`;
