@@ -156,6 +156,69 @@
           </div>
         </section>
 
+        <section class="bb-card" id="bgPatternSection">
+          <div class="bb-card-head bb-bg-head">
+            <span>背景圖案</span>
+            <span class="bb-bg-current-badge" id="bgPatternCurrentLabel">預設純色</span>
+          </div>
+
+          <div class="bb-bg-body">
+            <div class="bb-bg-desc">套用於哈啦區列表與文章詳細頁，取代預設單色背景</div>
+            <div class="bb-bg-grid" id="bgPatternGrid" role="radiogroup" aria-label="背景圖案"></div>
+          </div>
+
+          <div class="bb-blk-sub" id="bgPatternSubSettings" hidden>
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="bgPatternOpacityInput">
+                <div class="bb-row-title">圖案濃度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="bgPatternOpacityInput"
+                  min="10"
+                  max="100"
+                  step="5"
+                  value="60"
+                  aria-label="圖案濃度"
+                />
+                <span class="bb-sound-volume-val" id="bgPatternOpacityVal">60%</span>
+              </div>
+            </div>
+
+            <div class="bb-bg-custom-block" id="bgCustomImageBlock" hidden>
+              <div class="bb-sound-file-head">
+                <div class="bb-row-text">
+                  <div class="bb-row-title">自訂背景圖片</div>
+                  <div class="bb-sound-current" id="bgCustomFileLabel" title="尚未選擇圖片">尚未選擇圖片</div>
+                </div>
+              </div>
+              <div class="bb-sound-file-actions">
+                <input
+                  type="file"
+                  id="bgCustomFileInput"
+                  class="bb-sr-only"
+                  accept="image/*"
+                />
+                <button type="button" class="bb-btn-secondary" id="bgCustomChooseBtn">選擇圖片</button>
+                <button type="button" class="bb-btn-secondary" id="bgCustomClearBtn" disabled>清除圖片</button>
+              </div>
+              <div class="bb-row bb-row-select bb-bg-fit-row">
+                <label class="bb-row-text" for="bgCustomFitSelect">
+                  <div class="bb-row-title">顯示方式</div>
+                </label>
+                <select class="bb-select" id="bgCustomFitSelect">
+                  <option value="cover" selected>填滿畫面</option>
+                  <option value="tile">重複平鋪</option>
+                </select>
+              </div>
+              <div class="bb-sound-hint">支援 PNG / JPG / WebP / GIF / SVG（上限 3 MB）</div>
+              <div class="bb-sound-status" id="bgCustomStatus" role="status" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+
         <section class="bb-card" id="noticeSoundSection">
           <div class="bb-card-head">通知音效</div>
 
@@ -505,6 +568,7 @@
 
   <script src="blacklist-core.js"></script>
   <script src="image-uploader-core.js"></script>
+  <script src="bg-pattern-core.js"></script>
   <script src="popup.js"></script>
   <script src="update-checker.js"></script>
 </body>

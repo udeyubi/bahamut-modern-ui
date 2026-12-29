@@ -1,0 +1,31 @@
+/* =========================================================
+ * Better Baha - Custom Forum Background Pattern Layer
+ * Loaded at document_start on B.php, C.php, and Co.php.
+ *
+ * Renders a fixed, pointer-events-none layer at z-index: -1
+ * directly above the propagated root canvas color and strictly
+ * behind all page content — zero CLS, zero stacking-context
+ * side effects, full light & dark theme support.
+ * ========================================================= */
+
+html[data-bb-bg-active="1"] {
+  background-color: transparent !important;
+}
+
+html[data-bb-bg-active="1"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--bb-bg-image-light, none);
+  background-size: var(--bb-bg-size, auto);
+  background-repeat: var(--bb-bg-repeat, repeat);
+  background-position: var(--bb-bg-position, 0 0);
+  opacity: var(--bb-bg-opacity, 0.6);
+  will-change: opacity;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"] body::before {
+  background-image: var(--bb-bg-image-dark, var(--bb-bg-image-light, none));
+}
