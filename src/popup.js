@@ -98,16 +98,21 @@ const pillCompactToggle = document.getElementById('pillCompactToggle');
 const subSettingsSection = document.getElementById('subSettingsSection');
 const bgPatternSection = document.getElementById('bgPatternSection');
 const bgPatternCurrentLabel = document.getElementById('bgPatternCurrentLabel');
-const bgPatternGrid = document.getElementById('bgPatternGrid');
+const bgEnabledToggle = document.getElementById('bgEnabledToggle');
 const bgPatternSubSettings = document.getElementById('bgPatternSubSettings');
-const bgPatternOpacityInput = document.getElementById('bgPatternOpacityInput');
-const bgPatternOpacityVal = document.getElementById('bgPatternOpacityVal');
-const bgCustomImageBlock = document.getElementById('bgCustomImageBlock');
+const bgPreviewBox = document.getElementById('bgPreviewBox');
+const bgPreviewImg = document.getElementById('bgPreviewImg');
 const bgCustomFileLabel = document.getElementById('bgCustomFileLabel');
 const bgCustomFileInput = document.getElementById('bgCustomFileInput');
 const bgCustomChooseBtn = document.getElementById('bgCustomChooseBtn');
 const bgCustomClearBtn = document.getElementById('bgCustomClearBtn');
 const bgCustomFitSelect = document.getElementById('bgCustomFitSelect');
+const bgOverlaySelect = document.getElementById('bgOverlaySelect');
+const bgOpacityInput = document.getElementById('bgOpacityInput');
+const bgOpacityVal = document.getElementById('bgOpacityVal');
+const bgCardOpacityInput = document.getElementById('bgCardOpacityInput');
+const bgCardOpacityVal = document.getElementById('bgCardOpacityVal');
+const bgCardBlurToggle = document.getElementById('bgCardBlurToggle');
 const bgCustomStatus = document.getElementById('bgCustomStatus');
 const noticeSoundSection = document.getElementById('noticeSoundSection');
 const noticeSoundEnabledToggle = document.getElementById('noticeSoundEnabledToggle');
@@ -178,7 +183,9 @@ let blkSettings = { ...BLK_CORE.DEFAULT_SETTINGS };
 let blkCacheSnapshot = {};
 let imgSettings = { ...(IMG_CORE?.DEFAULT_SETTINGS || { enabled: true }) };
 let adSettings = { ...AD_DEFAULT_SETTINGS };
-let bgSettings = BG_CORE ? { ...BG_CORE.DEFAULT_SETTINGS } : { pattern: 'none', opacity: 60, customFit: 'cover' };
+let bgSettings = BG_CORE
+  ? { ...BG_CORE.DEFAULT_SETTINGS }
+  : { enabled: false, fitMode: 'cover', overlay: 'left-fade', bgOpacity: 100, cardOpacity: 78, cardBlur: true };
 let bgCustomImageSnapshot = null;
 let bgStatusTimer = null;
 let soundSettings = { ...SOUND_DEFAULT_SETTINGS };
@@ -247,9 +254,7 @@ function syncSubSettingsDisabled(enabled) {
   assetDrawerSection?.classList.toggle('is-disabled', !enabled);
 }
 
-// ---------- Background Pattern Picker ----------
-const bgDarkQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
-
+// ---------- Custom Background Image Settings ----------
 function showBgCustomStatus(message, { isError = false, duration = 3200 } = {}) {
   if (!bgCustomStatus) return;
   bgCustomStatus.textContent = message;
@@ -264,120 +269,68 @@ function showBgCustomStatus(message, { isError = false, duration = 3200 } = {}) 
   }
 }
 
-function buildBgPatternSwatches() {
-  if (!BG_CORE || !bgPatternGrid) return;
-  bgPatternGrid.replaceChildren();
-  const isDark = Boolean(bgDarkQuery?.matches);
-
-  for (const item of BG_CORE.PATTERNS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'bb-bg-swatch';
-    btn.setAttribute('role', 'radio');
-    btn.setAttribute('aria-checked', 'false');
-    btn.dataset.patternId = item.id;
-
-    const preview = document.createElement('span');
-    preview.className = 'bb-bg-swatch-preview';
-
-    const layer = document.createElement('span');
-    layer.className = 'bb-bg-swatch-preview-layer';
-
-    if (item.id === 'custom') {
-      preview.dataset.customPreview = '1';
-      preview.appendChild(layer);
-    } else if (item.id !== 'none') {
-      layer.style.backgroundImage = isDark ? item.dark : item.light;
-      layer.style.backgroundSize = item.size;
-      preview.appendChild(layer);
+function updateBgPreviewBox() {
+  if (!bgPreviewBox || !bgPreviewImg) return;
+  if (bgCustomImageSnapshot?.dataUrl) {
+    bgPreviewBox.classList.remove('is-empty');
+    bgPreviewImg.style.backgroundImage = `url("${bgCustomImageSnapshot.dataUrl}")`;
+    if (bgSettings.fitMode === 'right-fill') {
+      bgPreviewImg.style.backgroundSize = 'auto 100%';
+      bgPreviewImg.style.backgroundRepeat = 'no-repeat';
+      bgPreviewImg.style.backgroundPosition = 'right center';
+      bgPreviewImg.style.backgroundColor = bgCustomImageSnapshot.leftEdgeColor || 'transparent';
+    } else if (bgSettings.fitMode === 'contain-fill') {
+      bgPreviewImg.style.backgroundSize = 'contain';
+      bgPreviewImg.style.backgroundRepeat = 'no-repeat';
+      bgPreviewImg.style.backgroundPosition = 'center center';
+      bgPreviewImg.style.backgroundColor = bgCustomImageSnapshot.edgeColor || 'transparent';
+    } else if (bgSettings.fitMode === 'tile') {
+      bgPreviewImg.style.backgroundSize = '48px auto';
+      bgPreviewImg.style.backgroundRepeat = 'repeat';
+      bgPreviewImg.style.backgroundPosition = '0 0';
+      bgPreviewImg.style.backgroundColor = 'transparent';
     } else {
-      preview.appendChild(layer);
+      bgPreviewImg.style.backgroundSize = 'cover';
+      bgPreviewImg.style.backgroundRepeat = 'no-repeat';
+      bgPreviewImg.style.backgroundPosition = 'center center';
+      bgPreviewImg.style.backgroundColor = 'transparent';
     }
-
-    const label = document.createElement('span');
-    label.className = 'bb-bg-swatch-label';
-    label.textContent = item.label;
-
-    btn.append(preview, label);
-    btn.addEventListener('click', () => {
-      if (item.id === 'custom' && !bgCustomImageSnapshot) {
-        saveBgSettings({ pattern: 'custom' });
-        bgCustomFileInput?.click();
-        return;
-      }
-      saveBgSettings({ pattern: item.id });
-    });
-
-    bgPatternGrid.appendChild(btn);
+    bgPreviewImg.style.opacity = String(bgSettings.bgOpacity / 100);
+  } else {
+    bgPreviewBox.classList.add('is-empty');
+    bgPreviewImg.style.backgroundImage = 'none';
+    bgPreviewImg.style.backgroundColor = 'transparent';
+    bgPreviewImg.style.opacity = '1';
   }
 }
 
-function updateCustomSwatchPreview() {
-  const preview = bgPatternGrid?.querySelector('[data-custom-preview="1"]');
-  if (!preview) return;
-  const layer = preview.querySelector('.bb-bg-swatch-preview-layer');
-  preview.querySelector('svg')?.remove();
-
-  if (bgCustomImageSnapshot?.dataUrl) {
-    preview.classList.remove('is-custom-empty');
-    if (layer) {
-      layer.style.backgroundImage = `url("${bgCustomImageSnapshot.dataUrl}")`;
-      layer.style.backgroundSize = bgSettings.customFit === 'tile' ? '24px auto' : 'cover';
-      layer.style.backgroundRepeat = bgSettings.customFit === 'tile' ? 'repeat' : 'no-repeat';
-      layer.style.backgroundPosition = 'center center';
-    }
+function updateBgStatusBadge() {
+  if (!bgPatternCurrentLabel) return;
+  if (!bgSettings.enabled) {
+    bgPatternCurrentLabel.textContent = '未啟用';
+  } else if (bgCustomImageSnapshot) {
+    bgPatternCurrentLabel.textContent = '已套用';
   } else {
-    preview.classList.add('is-custom-empty');
-    if (layer) {
-      layer.style.backgroundImage = 'none';
-    }
-    const svgNS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(svgNS, 'path');
-    path.setAttribute('d', 'M12 5v14M5 12h14');
-    path.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(path);
-    preview.appendChild(svg);
+    bgPatternCurrentLabel.textContent = '待選擇圖片';
   }
 }
 
 function renderBgSettings(nextSettings) {
   if (!BG_CORE) return;
   bgSettings = BG_CORE.normalizeSettings(nextSettings);
-  const activePattern = BG_CORE.getPatternById(bgSettings.pattern);
 
-  if (bgPatternCurrentLabel) {
-    bgPatternCurrentLabel.textContent = activePattern.label;
-  }
+  if (bgEnabledToggle) bgEnabledToggle.checked = bgSettings.enabled;
+  if (bgPatternSubSettings) bgPatternSubSettings.hidden = !bgSettings.enabled;
+  if (bgCustomFitSelect) bgCustomFitSelect.value = bgSettings.fitMode;
+  if (bgOverlaySelect) bgOverlaySelect.value = bgSettings.overlay;
+  if (bgOpacityInput) bgOpacityInput.value = String(bgSettings.bgOpacity);
+  if (bgOpacityVal) bgOpacityVal.textContent = `${bgSettings.bgOpacity}%`;
+  if (bgCardOpacityInput) bgCardOpacityInput.value = String(bgSettings.cardOpacity);
+  if (bgCardOpacityVal) bgCardOpacityVal.textContent = `${bgSettings.cardOpacity}%`;
+  if (bgCardBlurToggle) bgCardBlurToggle.checked = bgSettings.cardBlur;
 
-  if (bgPatternGrid) {
-    for (const btn of bgPatternGrid.querySelectorAll('.bb-bg-swatch')) {
-      const selected = btn.dataset.patternId === bgSettings.pattern;
-      btn.setAttribute('aria-checked', selected ? 'true' : 'false');
-    }
-  }
-
-  if (bgPatternSubSettings) {
-    bgPatternSubSettings.hidden = bgSettings.pattern === 'none';
-  }
-  if (bgCustomImageBlock) {
-    bgCustomImageBlock.hidden = bgSettings.pattern !== 'custom';
-  }
-  if (bgPatternOpacityInput) {
-    bgPatternOpacityInput.value = String(bgSettings.opacity);
-  }
-  if (bgPatternOpacityVal) {
-    bgPatternOpacityVal.textContent = `${bgSettings.opacity}%`;
-  }
-  if (bgCustomFitSelect) {
-    bgCustomFitSelect.value = bgSettings.customFit;
-  }
-  updateCustomSwatchPreview();
+  updateBgStatusBadge();
+  updateBgPreviewBox();
 }
 
 function renderBgCustomMeta(record) {
@@ -386,7 +339,11 @@ function renderBgCustomMeta(record) {
   if (bgCustomFileLabel) {
     if (bgCustomImageSnapshot) {
       const sizeStr = BG_CORE.formatFileSize(bgCustomImageSnapshot.size);
-      const label = sizeStr ? `${bgCustomImageSnapshot.name} (${sizeStr})` : bgCustomImageSnapshot.name;
+      const dimStr = bgCustomImageSnapshot.width && bgCustomImageSnapshot.height
+        ? `${bgCustomImageSnapshot.width}×${bgCustomImageSnapshot.height}`
+        : '';
+      const meta = [dimStr, sizeStr].filter(Boolean).join(' · ');
+      const label = meta ? `${bgCustomImageSnapshot.name} (${meta})` : bgCustomImageSnapshot.name;
       bgCustomFileLabel.textContent = label;
       bgCustomFileLabel.title = label;
     } else {
@@ -394,10 +351,14 @@ function renderBgCustomMeta(record) {
       bgCustomFileLabel.title = '尚未選擇圖片';
     }
   }
+  if (bgCustomChooseBtn) {
+    bgCustomChooseBtn.textContent = bgCustomImageSnapshot ? '更換圖片' : '選擇圖片';
+  }
   if (bgCustomClearBtn) {
     bgCustomClearBtn.disabled = !bgCustomImageSnapshot;
   }
-  updateCustomSwatchPreview();
+  updateBgStatusBadge();
+  updateBgPreviewBox();
 }
 
 function saveBgSettings(patch) {
@@ -409,45 +370,22 @@ function saveBgSettings(patch) {
 
 async function handleBgCustomFileSelected(file) {
   if (!BG_CORE || !file) return;
-  if (file.size > BG_CORE.MAX_CUSTOM_BYTES) {
-    showBgCustomStatus('圖片檔案超過 3 MB 上限，請改選較小檔案', { isError: true });
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-    const record = BG_CORE.normalizeCustomImage({
-      name: file.name,
-      size: file.size,
-      type: file.type,
-      dataUrl,
-      updatedAt: Date.now()
-    });
-    if (!record) {
-      showBgCustomStatus('不支援此圖片格式，請選擇 PNG / JPG / WebP / GIF / SVG', { isError: true });
-      return;
-    }
+  showBgCustomStatus('處理圖片中…', { duration: 0 });
+  try {
+    const record = await BG_CORE.processImageFile(file);
     chrome.storage.local.set({ [BG_CORE.CUSTOM_IMAGE_KEY]: record }, () => {
       if (chrome.runtime.lastError) {
-        showBgCustomStatus('儲存圖片失敗，請稍後再試', { isError: true });
+        showBgCustomStatus('儲存圖片失敗（可能超過本機儲存配額）', { isError: true });
         return;
       }
       renderBgCustomMeta(record);
-      saveBgSettings({ pattern: 'custom' });
+      saveBgSettings({ enabled: true });
       showBgCustomStatus('已套用自訂背景圖片');
     });
-  };
-  reader.onerror = () => {
-    showBgCustomStatus('讀取圖片檔案失敗', { isError: true });
-  };
-  reader.readAsDataURL(file);
+  } catch (err) {
+    showBgCustomStatus(err?.message || '處理圖片失敗', { isError: true });
+  }
 }
-
-buildBgPatternSwatches();
-bgDarkQuery?.addEventListener?.('change', () => {
-  buildBgPatternSwatches();
-  renderBgSettings(bgSettings);
-});
 
 function showSoundStatus(message, { isError = false, duration = 3200 } = {}) {
   if (!noticeSoundStatus) return;
@@ -1344,12 +1282,12 @@ pillCompactToggle?.addEventListener('change', () => {
   chrome.storage.sync.set({ [KEYS.pillCompact]: pillCompactToggle.checked });
 });
 
-bgPatternOpacityInput?.addEventListener('input', () => {
-  const val = Math.min(100, Math.max(10, Math.round(Number(bgPatternOpacityInput.value) || 60)));
-  if (bgPatternOpacityVal) bgPatternOpacityVal.textContent = `${val}%`;
+bgEnabledToggle?.addEventListener('change', () => {
+  saveBgSettings({ enabled: bgEnabledToggle.checked });
 });
-bgPatternOpacityInput?.addEventListener('change', () => {
-  saveBgSettings({ opacity: bgPatternOpacityInput.value });
+
+bgPreviewBox?.addEventListener('click', () => {
+  bgCustomFileInput?.click();
 });
 
 bgCustomChooseBtn?.addEventListener('click', () => {
@@ -1368,13 +1306,38 @@ bgCustomClearBtn?.addEventListener('click', () => {
   if (!BG_CORE) return;
   chrome.storage.local.remove(BG_CORE.CUSTOM_IMAGE_KEY, () => {
     renderBgCustomMeta(null);
-    saveBgSettings({ pattern: 'none' });
+    saveBgSettings({ enabled: false });
     showBgCustomStatus('已清除自訂圖片');
   });
 });
 
 bgCustomFitSelect?.addEventListener('change', () => {
-  saveBgSettings({ customFit: bgCustomFitSelect.value });
+  saveBgSettings({ fitMode: bgCustomFitSelect.value });
+});
+
+bgOverlaySelect?.addEventListener('change', () => {
+  saveBgSettings({ overlay: bgOverlaySelect.value });
+});
+
+bgOpacityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(20, Math.round(Number(bgOpacityInput.value) || 100)));
+  if (bgOpacityVal) bgOpacityVal.textContent = `${val}%`;
+  if (bgPreviewImg) bgPreviewImg.style.opacity = String(val / 100);
+});
+bgOpacityInput?.addEventListener('change', () => {
+  saveBgSettings({ bgOpacity: bgOpacityInput.value });
+});
+
+bgCardOpacityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(35, Math.round(Number(bgCardOpacityInput.value) || 78)));
+  if (bgCardOpacityVal) bgCardOpacityVal.textContent = `${val}%`;
+});
+bgCardOpacityInput?.addEventListener('change', () => {
+  saveBgSettings({ cardOpacity: bgCardOpacityInput.value });
+});
+
+bgCardBlurToggle?.addEventListener('change', () => {
+  saveBgSettings({ cardBlur: bgCardBlurToggle.checked });
 });
 
 noticeSoundEnabledToggle?.addEventListener('change', () => {

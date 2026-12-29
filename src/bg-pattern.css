@@ -1,31 +1,122 @@
 /* =========================================================
- * Better Baha - Custom Forum Background Pattern Layer
+ * Better Baha - Custom Forum Background Image & Glass Cards
  * Loaded at document_start on B.php, C.php, and Co.php.
  *
- * Renders a fixed, pointer-events-none layer at z-index: -1
- * directly above the propagated root canvas color and strictly
- * behind all page content — zero CLS, zero stacking-context
- * side effects, full light & dark theme support.
+ * 1. Background image + reading overlay rendered in a single fixed
+ *    body::before layer at z-index: -1 (zero CLS, zero scrolling
+ *    cutoff/repeat, zero stacking-context side effects).
+ * 2. Content list (B.php), post cards (C.php / Co.php), and sidebar
+ *    boxes become smoothly translucent with optional frosted-glass
+ *    blur so the background image breathes through without hurting
+ *    readability in either light or dark mode.
  * ========================================================= */
 
 html[data-bb-bg-active="1"] {
   background-color: transparent !important;
 }
 
+/* =========================================================
+ * Layer 1: Fixed Full-Viewport Wallpaper + Reading Overlay
+ * ========================================================= */
 html[data-bb-bg-active="1"] body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: var(--bb-bg-image-light, none);
-  background-size: var(--bb-bg-size, auto);
-  background-repeat: var(--bb-bg-repeat, repeat);
-  background-position: var(--bb-bg-position, 0 0);
-  opacity: var(--bb-bg-opacity, 0.6);
+  background-color: var(--bb-bg-fill-color, transparent);
+  background-image: var(--bb-bg-overlay-light, none), var(--bb-bg-image, none);
+  background-size: 100% 100%, var(--bb-bg-size, cover);
+  background-repeat: no-repeat, var(--bb-bg-repeat, no-repeat);
+  background-position: 0 0, var(--bb-bg-position, center center);
+  opacity: var(--bb-bg-opacity, 1);
   will-change: opacity;
 }
 
 html[data-theme="dark"][data-bb-bg-active="1"] body::before {
-  background-image: var(--bb-bg-image-dark, var(--bb-bg-image-light, none));
+  background-image: var(--bb-bg-overlay-dark, none), var(--bb-bg-image, none);
+}
+
+/* =========================================================
+ * Layer 2: Translucent Cards & Optional Frosted Glass
+ * Activated whenever background is active and cardOpacity < 100%.
+ * Modals, drawers, popovers, and option menus stay crisp & opaque.
+ * ========================================================= */
+
+/* --- B.php: Thread List & Activity Wraps --- */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap {
+  background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78)) !important;
+  backdrop-filter: var(--bb-card-blur, none);
+  -webkit-backdrop-filter: var(--bb-card-blur, none);
+  border-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap {
+  background-color: rgba(28, 28, 31, var(--bb-card-alpha, 0.78)) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Make individual rows inside .b-list-wrap transparent so alpha doesn't double-stack */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row--sticky,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row:nth-child(2n + 1) {
+  background-color: transparent !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row:hover {
+  background-color: rgba(17, 126, 150, 0.07) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__head {
+  background-color: rgba(17, 126, 150, 0.85) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__head {
+  background-color: rgba(24, 44, 48, 0.78) !important;
+}
+
+/* --- C.php / Co.php: Post Cards, Comments & Popular --- */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) > .c-section__main.c-post,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center .c-section__main.popular {
+  background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78)) !important;
+  backdrop-filter: var(--bb-card-blur, none);
+  -webkit-backdrop-filter: var(--bb-card-blur, none);
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) > .c-section__main.c-post,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center .c-section__main.popular {
+  background-color: rgba(28, 28, 31, var(--bb-card-alpha, 0.78)) !important;
+}
+
+/* Keep comment footer subtly tinted instead of opaque solid block */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer.c-reply {
+  background-color: rgba(0, 0, 0, 0.03) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer.c-reply {
+  background-color: rgba(0, 0, 0, 0.16) !important;
+}
+
+/* Elevate hovered/focused card so option menus & popovers never tuck behind sibling frosted cards */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section.bb-x-card:hover,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section.bb-x-card:focus-within {
+  position: relative;
+  z-index: 5;
+}
+
+/* --- Shared Right Sidebar (#BH-slave .BH-rbox) --- */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .BH-rbox {
+  background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78)) !important;
+  backdrop-filter: var(--bb-card-blur, none);
+  -webkit-backdrop-filter: var(--bb-card-blur, none);
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .BH-rbox {
+  background-color: rgba(24, 24, 27, var(--bb-card-alpha, 0.78)) !important;
 }
