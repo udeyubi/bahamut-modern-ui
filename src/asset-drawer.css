@@ -695,6 +695,10 @@ html[data-theme="dark"] .bb-ad-pack-btn.is-active {
   display: block;
 }
 
+.bb-ad-pack-btn--favorites.is-active svg {
+  fill: currentColor;
+}
+
 .bb-ad-pack-btn img {
   width: 26px;
   height: 26px;
@@ -811,7 +815,8 @@ html[data-theme="dark"] .bb-ad-sticker-name {
 .bb-ad-sticker-edit {
   position: absolute;
   top: 3px;
-  right: 3px;
+  left: 3px;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -830,7 +835,8 @@ html[data-theme="dark"] .bb-ad-sticker-name {
 }
 
 .bb-ad-sticker-btn:hover .bb-ad-sticker-edit,
-.bb-ad-sticker-btn:focus-within .bb-ad-sticker-edit {
+.bb-ad-sticker-btn:focus-visible .bb-ad-sticker-edit,
+.bb-ad-sticker-edit:focus-visible {
   opacity: 1;
 }
 
@@ -848,6 +854,93 @@ html[data-theme="dark"] .bb-ad-sticker-edit {
 html[data-theme="dark"] .bb-ad-sticker-edit:hover {
   border-color: #32b8c6;
   color: #32b8c6;
+}
+
+.bb-ad-sticker-fav {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #71717a;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease, transform 0.12s ease;
+}
+
+.bb-ad-sticker-fav svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.bb-ad-sticker-btn:hover .bb-ad-sticker-fav,
+.bb-ad-sticker-btn:focus-visible .bb-ad-sticker-fav,
+.bb-ad-sticker-fav:focus-visible {
+  opacity: 1;
+}
+
+.bb-ad-sticker-fav:hover {
+  border-color: #d97706;
+  color: #d97706;
+  transform: scale(1.08);
+}
+
+html[data-theme="dark"] .bb-ad-sticker-fav {
+  background: rgba(30, 30, 33, 0.92);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .bb-ad-sticker-fav:hover {
+  border-color: #facc15;
+  color: #facc15;
+}
+
+.bb-ad-sticker-fav.is-favorited {
+  opacity: 1;
+  border-color: transparent;
+  background: transparent;
+  color: #a16207;
+}
+
+.bb-ad-sticker-fav.is-favorited svg {
+  width: 16px;
+  height: 16px;
+  fill: #facc15;
+  stroke: #92400e;
+  stroke-width: 1.6;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+
+.bb-ad-sticker-fav.is-favorited:hover {
+  border-color: transparent;
+  background: rgba(250, 204, 21, 0.16);
+  transform: scale(1.12);
+}
+
+html[data-theme="dark"] .bb-ad-sticker-fav.is-favorited {
+  border-color: transparent;
+  background: transparent;
+}
+
+html[data-theme="dark"] .bb-ad-sticker-fav.is-favorited svg {
+  fill: #facc15;
+  stroke: #78350f;
+  filter: drop-shadow(0 1px 2.5px rgba(0, 0, 0, 0.65));
+}
+
+html[data-theme="dark"] .bb-ad-sticker-fav.is-favorited:hover {
+  border-color: transparent;
+  background: rgba(250, 204, 21, 0.18);
 }
 
 /* ---------- Insert-Only Image Grid (小屋圖片 & 快取圖片) ---------- */

@@ -14,11 +14,13 @@
   const TEMPLATES_KEY = 'bb_user_templates_v1';
   const RECENT_STICKERS_KEY = 'hahamut_stickered';
   const EXTENDED_RECENT_KEY = 'bb_recent_stickers_v1';
+  const FAVORITE_STICKERS_KEY = 'bb_favorite_stickers_v1';
   const STICKER_NAMES_KEY = 'bb_sticker_names_v1';
   const TAB_STATE_KEY = 'bb_asset_drawer_tab_state_v1';
   const VALID_TABS = new Set(['symbols', 'home', 'cache', 'templates']);
   const VALID_SYMBOL_SUBS = new Set(['emoticon', 'gif', 'sticker']);
   const MAX_RECENT_STICKERS = 72;
+  const MAX_FAVORITE_STICKERS = 500;
   const EMOTION_COUNT = 43;
   const CACHE_PAGE_SIZE = 30;
   const MAX_TEMPLATES = 200;
@@ -37,6 +39,12 @@
 
   const RECENT_CLOCK_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+
+  const FAVORITE_TAB_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.6 14.95 8.58 21.55 9.54 16.77 14.2 17.9 20.77 12 17.67 6.1 20.77 7.23 14.2 2.45 9.54 9.05 8.58 12 2.6"/></svg>';
+
+  const STICKER_STAR_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 15.09 8.76 22 9.77 17 14.64 18.18 21.52 12 18.27 5.82 21.52 7 14.64 2 9.77 8.91 8.76 12 2.5"/></svg>';
 
   // Matches native Bahamut 36x36 toolbar SVGs (comment_image.svg / comment_image_active.svg):
   //   Rendered as <img> data-URI so it inherits 100% of native button img baseline & hover white glow.
@@ -110,10 +118,13 @@
   let gifSearchTimer = null;
 
   let stickerPacks = null;
+  let stickerAllPacks = null;
   let stickerLoading = false;
   let selectedPackId = 'recent';
   let recentStickersCache = [];
   let recentGridDirty = false;
+  let favoriteStickersCache = [];
+  let favoriteStickerKeys = new Set();
   let stickerNamesMap = {};
   let stickerSearchQuery = '';
   let renamingSticker = null; // { packId, sid, url }
@@ -448,7 +459,7 @@
             <div class="bb-ad-scroll">
               <div class="bb-ad-sticker-head" data-sticker-head hidden>
                 <p class="bb-ad-pack-title" data-sticker-title></p>
-                <span class="bb-ad-sticker-hint">右鍵或點 ✎ 命名</span>
+                <span class="bb-ad-sticker-hint">★ 最愛・右鍵命名</span>
               </div>
               <div class="bb-ad-sticker-grid" data-sticker-grid></div>
               <div class="bb-ad-state" data-sticker-state hidden></div>
@@ -715,9 +726,18 @@
     }
   }
 
-  // ---------- Tab 1c: Stickers (Extended Recent + < > Nav + Naming + Search) ----------
+  // ---------- Tab 1c: Stickers (Extended Recent + Favorites + < > Nav + Naming + Search) ----------
   function stickerKey(packId, sid) {
-    return `${packId}:${sid}`;
+    return `${Number(packId)}:${String(sid).trim()}`;
+  }
+
+  function isStickerPackExpired(pack, now = Date.now()) {
+    if (!pack) return true;
+    const period = Number(pack.period);
+    if (!Number.isFinite(period) || period <= 0) return false;
+    const start = Number(pack.startTime);
+    if (!Number.isFinite(start) || start <= 0) return false;
+    return start + period < now;
   }
 
   function updatePackNavButtons() {
@@ -846,32 +866,88 @@
     }
   }
 
-  function sanitizeRecentList(list) {
+  function sanitizeStickerList(list, maxLen) {
     if (!Array.isArray(list)) return [];
     const seen = new Set();
     const out = [];
     for (const item of list) {
       if (!item || item.sticker_group == null || item.sticker_img == null) continue;
       const g = Number(item.sticker_group);
-      const s = String(item.sticker_img);
+      const s = String(item.sticker_img).trim();
       const k = `${g}:${s}`;
-      if (!Number.isFinite(g) || !s || seen.has(k)) continue;
+      if (!Number.isFinite(g) || g <= 0 || !s || seen.has(k)) continue;
       seen.add(k);
       out.push({ sticker_group: g, sticker_img: s });
-      if (out.length >= MAX_RECENT_STICKERS) break;
+      if (out.length >= maxLen) break;
     }
     return out;
+  }
+
+  function sanitizeRecentList(list) {
+    return sanitizeStickerList(list, MAX_RECENT_STICKERS);
+  }
+
+  function sanitizeFavoriteList(list) {
+    return sanitizeStickerList(list, MAX_FAVORITE_STICKERS);
+  }
+
+  function areStickerListsEqual(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].sticker_group !== b[i].sticker_group || a[i].sticker_img !== b[i].sticker_img) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function setFavoriteStickersCache(list) {
+    const next = sanitizeFavoriteList(list);
+    const changed = !areStickerListsEqual(next, favoriteStickersCache);
+    favoriteStickersCache = next;
+    favoriteStickerKeys = new Set(
+      favoriteStickersCache.map((item) => stickerKey(item.sticker_group, item.sticker_img))
+    );
+    return changed;
+  }
+
+  function isStickerFavorited(packId, sid) {
+    return favoriteStickerKeys.has(stickerKey(packId, sid));
+  }
+
+  function toggleFavoriteSticker(packId, sid) {
+    const g = Number(packId);
+    const s = String(sid).trim();
+    if (!Number.isFinite(g) || g <= 0 || !s) return { ok: false, favorited: false };
+    const key = stickerKey(g, s);
+    if (favoriteStickerKeys.has(key)) {
+      setFavoriteStickersCache(
+        favoriteStickersCache.filter(
+          (item) => stickerKey(item.sticker_group, item.sticker_img) !== key
+        )
+      );
+      void storageLocalSet({ [FAVORITE_STICKERS_KEY]: favoriteStickersCache }).catch(() => {});
+      return { ok: true, favorited: false };
+    }
+    if (favoriteStickersCache.length >= MAX_FAVORITE_STICKERS) {
+      return { ok: false, favorited: false, reason: 'limit' };
+    }
+    setFavoriteStickersCache([{ sticker_group: g, sticker_img: s }, ...favoriteStickersCache]);
+    void storageLocalSet({ [FAVORITE_STICKERS_KEY]: favoriteStickersCache }).catch(() => {});
+    return { ok: true, favorited: true };
   }
 
   async function loadStickerLocalData() {
     const res = await storageLocalGet({
       [EXTENDED_RECENT_KEY]: [],
+      [FAVORITE_STICKERS_KEY]: [],
       [STICKER_NAMES_KEY]: {}
     });
     const nativeList = readNativeRecentStickers();
     const extList = Array.isArray(res?.[EXTENDED_RECENT_KEY]) ? res[EXTENDED_RECENT_KEY] : [];
     // Merge native top entries first so stickers clicked in native Bahamut UI appear in Recent
     recentStickersCache = sanitizeRecentList([...nativeList, ...extList]);
+    setFavoriteStickersCache(res?.[FAVORITE_STICKERS_KEY]);
     const rawNames = res?.[STICKER_NAMES_KEY];
     stickerNamesMap = rawNames && typeof rawNames === 'object' ? { ...rawNames } : {};
   }
@@ -905,13 +981,15 @@
     } catch (_) {}
   }
 
-  function renderSelectedStickerPack() {
+  function renderSelectedStickerPack({ preserveScroll = false } = {}) {
     if (!drawerEl || !stickerPacks) return;
     const strip = drawerEl.querySelector('[data-sticker-packs]');
     const headEl = drawerEl.querySelector('[data-sticker-head]');
     const titleEl = drawerEl.querySelector('[data-sticker-title]');
     const grid = drawerEl.querySelector('[data-sticker-grid]');
     const stateEl = drawerEl.querySelector('[data-sticker-state]');
+    const scrollEl = drawerEl.querySelector('[data-subpanel="sticker"] .bb-ad-scroll');
+    const prevScrollTop = preserveScroll && scrollEl ? scrollEl.scrollTop : 0;
 
     const q = stickerSearchQuery.toLowerCase();
 
@@ -922,9 +1000,12 @@
     grid.innerHTML = '';
     stateEl.hidden = true;
 
+    const ownedPacks = stickerAllPacks || stickerPacks;
+    const validOwnedIds = new Set(ownedPacks.map((p) => String(p.id)));
+
     let items = [];
     if (q) {
-      // Search across ALL owned packs: custom sticker names first, then matching pack names
+      // Search across visible packs (plus favorited stickers from hidden packs by custom name)
       const namedMatches = [];
       const packMatches = [];
       const seen = new Set();
@@ -946,6 +1027,16 @@
           }
         }
       }
+      for (const fav of favoriteStickersCache) {
+        if (!validOwnedIds.has(String(fav.sticker_group))) continue;
+        const k = stickerKey(fav.sticker_group, fav.sticker_img);
+        if (seen.has(k)) continue;
+        const customName = stickerNamesMap[k] || '';
+        if (customName.toLowerCase().includes(q)) {
+          seen.add(k);
+          namedMatches.push({ packId: fav.sticker_group, sid: fav.sticker_img, customName });
+        }
+      }
       items = [...namedMatches, ...packMatches];
       headEl.hidden = false;
       titleEl.textContent = `搜尋「${stickerSearchQuery}」・${items.length} 張`;
@@ -957,9 +1048,8 @@
     } else if (selectedPackId === 'recent') {
       recentGridDirty = false;
       const limit = drawerSettings.recentStickerLimit;
-      const validIds = new Set(stickerPacks.map((p) => String(p.id)));
       items = recentStickersCache
-        .filter((r) => validIds.has(String(r.sticker_group)))
+        .filter((r) => validOwnedIds.has(String(r.sticker_group)))
         .slice(0, limit)
         .map((r) => ({
           packId: r.sticker_group,
@@ -971,6 +1061,21 @@
       if (!items.length) {
         stateEl.hidden = false;
         stateEl.textContent = '尚無最近使用的貼圖，請從上方切換貼圖包。';
+        return;
+      }
+    } else if (selectedPackId === 'favorites') {
+      items = favoriteStickersCache
+        .filter((r) => validOwnedIds.has(String(r.sticker_group)))
+        .map((r) => ({
+          packId: r.sticker_group,
+          sid: r.sticker_img,
+          customName: stickerNamesMap[stickerKey(r.sticker_group, r.sticker_img)] || ''
+        }));
+      headEl.hidden = false;
+      titleEl.textContent = `最愛貼圖（${items.length} / ${MAX_FAVORITE_STICKERS}）`;
+      if (!items.length) {
+        stateEl.hidden = false;
+        stateEl.textContent = '尚未收藏任何貼圖，點擊貼圖右上角 ★ 即可加入最愛。';
         return;
       }
     } else {
@@ -988,13 +1093,15 @@
     const frag = document.createDocumentFragment();
     for (const { packId, sid, customName } of items) {
       const url = `https://im.bahamut.com.tw/sticker/${packId}/${sid}.png`;
+      const favorited = isStickerFavorited(packId, sid);
       const tile = document.createElement('div');
       tile.className = customName ? 'bb-ad-sticker-btn is-named' : 'bb-ad-sticker-btn';
+      tile.dataset.stickerKey = stickerKey(packId, sid);
       tile.setAttribute('role', 'button');
       tile.setAttribute('tabindex', '0');
       tile.title = customName
-        ? `${customName}（點擊插入・右鍵或點 ✎ 改名）`
-        : '點擊插入貼圖（右鍵或點 ✎ 命名）';
+        ? `${customName}（點擊插入・★ 最愛・右鍵改名）`
+        : '點擊插入貼圖（★ 最愛・右鍵命名）';
 
       const img = document.createElement('img');
       img.loading = 'lazy';
@@ -1022,6 +1129,35 @@
       });
       tile.appendChild(editBtn);
 
+      const favBtn = document.createElement('button');
+      favBtn.type = 'button';
+      favBtn.className = favorited ? 'bb-ad-sticker-fav is-favorited' : 'bb-ad-sticker-fav';
+      favBtn.title = favorited ? '從最愛移除' : '加入最愛';
+      favBtn.setAttribute('aria-label', favorited ? '從最愛移除' : '加入最愛');
+      favBtn.setAttribute('aria-pressed', String(favorited));
+      favBtn.innerHTML = STICKER_STAR_ICON;
+      favBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const res = toggleFavoriteSticker(packId, sid);
+        if (!res.ok) {
+          if (res.reason === 'limit') {
+            setFeedback(`最愛貼圖已達上限（${MAX_FAVORITE_STICKERS} 張）`);
+          }
+          return;
+        }
+        setFeedback(res.favorited ? '已加入最愛' : '已從最愛移除');
+        if (!q && selectedPackId === 'favorites') {
+          renderSelectedStickerPack({ preserveScroll: true });
+        } else {
+          favBtn.classList.toggle('is-favorited', res.favorited);
+          favBtn.title = res.favorited ? '從最愛移除' : '加入最愛';
+          favBtn.setAttribute('aria-label', res.favorited ? '從最愛移除' : '加入最愛');
+          favBtn.setAttribute('aria-pressed', String(res.favorited));
+        }
+      });
+      tile.appendChild(favBtn);
+
       const triggerInsert = () => {
         recordRecentSticker(packId, sid);
         void insertMediaUrl(url, { label: customName ? `貼圖「${customName}」` : '貼圖' });
@@ -1029,6 +1165,7 @@
 
       tile.addEventListener('click', triggerInsert);
       tile.addEventListener('keydown', (e) => {
+        if (e.target !== tile) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           triggerInsert();
@@ -1042,6 +1179,9 @@
       frag.appendChild(tile);
     }
     grid.appendChild(frag);
+    if (preserveScroll && scrollEl) {
+      scrollEl.scrollTop = prevScrollTop;
+    }
   }
 
   async function loadStickers() {
@@ -1063,16 +1203,19 @@
         stateEl.textContent = json.error.message || '請先登入巴哈姆特以載入貼圖';
         return;
       }
-      const list = Array.isArray(json?.data?.list) ? json.data.list.filter((p) => p && p.visible !== false) : [];
+      const rawList = Array.isArray(json?.data?.list) ? json.data.list : [];
+      const activeOwned = rawList.filter((p) => p && !isStickerPackExpired(p));
+      const list = activeOwned.filter((p) => p.visible !== false);
+      stickerAllPacks = activeOwned;
       stickerPacks = list;
-      if (!list.length) {
+      if (!activeOwned.length) {
         stateEl.textContent = '尚未擁有任何貼圖包';
         return;
       }
 
       strip.innerHTML = '';
 
-      // Native leading actions: 商店, 設定, 最近使用 (clock icon)
+      // Leading actions: 商店, 設定, 最近使用 (clock), 最愛貼圖 (star)
       const storeLink = document.createElement('a');
       storeLink.className = 'bb-ad-pack-link';
       storeLink.href = 'https://home.gamer.com.tw/sticker_store.php';
@@ -1109,6 +1252,22 @@
       });
       strip.appendChild(recentBtn);
 
+      const favTabBtn = document.createElement('button');
+      favTabBtn.type = 'button';
+      favTabBtn.className = 'bb-ad-pack-btn bb-ad-pack-btn--favorites';
+      favTabBtn.dataset.packId = 'favorites';
+      favTabBtn.title = '最愛貼圖';
+      favTabBtn.setAttribute('aria-label', '最愛貼圖');
+      favTabBtn.innerHTML = FAVORITE_TAB_ICON;
+      favTabBtn.addEventListener('click', () => {
+        selectedPackId = 'favorites';
+        stickerSearchQuery = '';
+        const searchEl = drawerEl.querySelector('[data-sticker-search]');
+        if (searchEl) searchEl.value = '';
+        renderSelectedStickerPack();
+      });
+      strip.appendChild(favTabBtn);
+
       for (const pack of list) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1133,7 +1292,7 @@
       requestAnimationFrame(updatePackNavButtons);
 
       const hasRecent = recentStickersCache.length > 0;
-      selectedPackId = hasRecent ? 'recent' : String(list[0].id);
+      selectedPackId = hasRecent ? 'recent' : (list.length ? String(list[0].id) : 'favorites');
       renderSelectedStickerPack();
     } catch (_) {
       stateEl.textContent = '載入貼圖失敗，請確認已登入巴哈姆特';
@@ -1708,6 +1867,12 @@
         recentStickersCache = sanitizeRecentList(changes[EXTENDED_RECENT_KEY].newValue);
         // Defer re-rendering the open "最近使用" grid so stickers do not jump under the user's cursor while clicking
         recentGridDirty = true;
+      }
+      if (changes[FAVORITE_STICKERS_KEY]) {
+        const changed = setFavoriteStickersCache(changes[FAVORITE_STICKERS_KEY].newValue);
+        if (changed && isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
+          renderSelectedStickerPack({ preserveScroll: true });
+        }
       }
       if (changes[STICKER_NAMES_KEY]) {
         const raw = changes[STICKER_NAMES_KEY].newValue;
