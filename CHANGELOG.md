@@ -4,6 +4,16 @@
 
 ---
 
+## v1.0.1
+
+### 新增功能
+- **哈啦區自訂背景圖案選擇器（`B.php` 列表與 `C.php`／`Co.php` 文章詳細頁）**：
+  - 於控制面板「一般設定」新增「**背景圖案**」3×3 預覽選擇器，內建 7 款向量無縫圖案（`極簡點陣`、`方格筆記`、`斜紋織布`、`十字星芒`、`蜂巢幾何`、`青海波紋`、`菱格紋理`）與 `預設純色`，每款皆獨立調校亮／暗色模式（`html[data-theme="dark"]`）配色。
+  - 支援 **圖案濃度（10%–100%）** 滑桿微調，以及 **自訂圖片上傳**（支援 PNG／JPG／WebP／GIF／SVG，上限 3 MB，存於 `chrome.storage.local`，並可切換「填滿畫面」或「重複平鋪」模式）。
+  - 透過 `document_start` + `localStorage` 快取達成無閃爍（zero-FOUC）套用，並監聽 `chrome.storage.onChanged` 即時跨分頁同步預覽；背景層採 `body::before`（`position: fixed; inset: 0; z-index: -1; pointer-events: none`），維持零版面偏移（CLS）且不影響既有元件層級。
+
+---
+
 ## v1.0.0
 
 ### 新增功能
