@@ -9,7 +9,8 @@
   const AD_DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     hideNativeCommentBtns: false,
-    recentStickerLimit: 32
+    recentStickerLimit: 32,
+    stickerWheelEnabled: true
   });
   const TEMPLATES_KEY = 'bb_user_templates_v1';
   const RECENT_STICKERS_KEY = 'hahamut_stickered';
@@ -21,6 +22,9 @@
   const VALID_SYMBOL_SUBS = new Set(['emoticon', 'gif', 'sticker']);
   const MAX_RECENT_STICKERS = 72;
   const MAX_FAVORITE_STICKERS = 500;
+  const WHEEL_INITIAL_LOAD = 12;
+  const WHEEL_LOAD_BATCH = 12;
+  const WHEEL_PREFETCH_MARGIN = 5;
   const EMOTION_COUNT = 43;
   const CACHE_PAGE_SIZE = 30;
   const MAX_TEMPLATES = 200;
@@ -125,6 +129,8 @@
   let recentGridDirty = false;
   let favoriteStickersCache = [];
   let favoriteStickerKeys = new Set();
+  let stickerLocalLoaded = false;
+  let stickerLocalPromise = null;
   let stickerNamesMap = {};
   let stickerSearchQuery = '';
   let renamingSticker = null; // { packId, sid, url }
@@ -138,7 +144,8 @@
     return {
       enabled: src.enabled !== false,
       hideNativeCommentBtns: Boolean(src.hideNativeCommentBtns),
-      recentStickerLimit: clamped
+      recentStickerLimit: clamped,
+      stickerWheelEnabled: src.stickerWheelEnabled !== false
     };
   }
 
@@ -151,6 +158,9 @@
     );
     if (!drawerSettings.enabled && isOpen) {
       closeDrawer();
+    }
+    if (!drawerSettings.stickerWheelEnabled && wheelOpen) {
+      closeStickerWheel();
     }
     if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
       renderSelectedStickerPack();
@@ -937,19 +947,27 @@
     return { ok: true, favorited: true };
   }
 
-  async function loadStickerLocalData() {
-    const res = await storageLocalGet({
-      [EXTENDED_RECENT_KEY]: [],
-      [FAVORITE_STICKERS_KEY]: [],
-      [STICKER_NAMES_KEY]: {}
+  async function loadStickerLocalData({ force = false } = {}) {
+    if (stickerLocalLoaded && !force) return;
+    if (stickerLocalPromise && !force) return stickerLocalPromise;
+    stickerLocalPromise = (async () => {
+      const res = await storageLocalGet({
+        [EXTENDED_RECENT_KEY]: [],
+        [FAVORITE_STICKERS_KEY]: [],
+        [STICKER_NAMES_KEY]: {}
+      });
+      const nativeList = readNativeRecentStickers();
+      const extList = Array.isArray(res?.[EXTENDED_RECENT_KEY]) ? res[EXTENDED_RECENT_KEY] : [];
+      // Merge native top entries first so stickers clicked in native Bahamut UI appear in Recent
+      recentStickersCache = sanitizeRecentList([...nativeList, ...extList]);
+      setFavoriteStickersCache(res?.[FAVORITE_STICKERS_KEY]);
+      const rawNames = res?.[STICKER_NAMES_KEY];
+      stickerNamesMap = rawNames && typeof rawNames === 'object' ? { ...rawNames } : {};
+      stickerLocalLoaded = true;
+    })().finally(() => {
+      stickerLocalPromise = null;
     });
-    const nativeList = readNativeRecentStickers();
-    const extList = Array.isArray(res?.[EXTENDED_RECENT_KEY]) ? res[EXTENDED_RECENT_KEY] : [];
-    // Merge native top entries first so stickers clicked in native Bahamut UI appear in Recent
-    recentStickersCache = sanitizeRecentList([...nativeList, ...extList]);
-    setFavoriteStickersCache(res?.[FAVORITE_STICKERS_KEY]);
-    const rawNames = res?.[STICKER_NAMES_KEY];
-    stickerNamesMap = rawNames && typeof rawNames === 'object' ? { ...rawNames } : {};
+    return stickerLocalPromise;
   }
 
   function syncNativeRecentIntoCache() {
@@ -1596,6 +1614,7 @@
 
   function openDrawer({ tab = null, triggerEl = null } = {}) {
     if (!drawerSettings.enabled) return;
+    closeStickerWheel();
     const el = ensureDrawer();
     if (!el) return;
     isOpen = true;
@@ -1627,6 +1646,539 @@
       openDrawer(opts);
     }
   }
+
+  // ---------- Favorite Sticker Arc Wheel (Comment Input Floating Carousel) ----------
+  const WHEEL_PROFILES = Object.freeze({
+    wide: Object.freeze({
+      mode: 'wide',
+      halfSlots: 3, // 7 visible: center + 3 left + 3 right
+      renderHalf: 4,
+      bubbleSize: 64,
+      radius: 700,
+      stepDeg: 6.9,
+      stageW: 580,
+      stageH: 132,
+      peakY: 36,
+      stepClick: 3
+    }),
+    compact: Object.freeze({
+      mode: 'compact',
+      halfSlots: 2, // 5 visible: center + 2 left + 2 right
+      renderHalf: 3,
+      bubbleSize: 58,
+      radius: 420,
+      stepDeg: 10.2,
+      stageW: 364,
+      stageH: 114,
+      peakY: 32,
+      stepClick: 2
+    })
+  });
+
+  let wheelEl = null;
+  let wheelOpen = false;
+  let wheelTextarea = null;
+  let wheelAnchorEl = null;
+  let wheelResizeObserver = null;
+  let wheelItems = [];
+  let wheelLoadedCount = 0;
+  let wheelCurrentPos = 0;
+  let wheelTargetPos = 0;
+  let wheelProfile = WHEEL_PROFILES.wide;
+  let wheelRafId = 0;
+  let wheelPosRafId = 0;
+  let wheelHoveredName = '';
+  const wheelNodeMap = new Map(); // index -> HTMLButtonElement
+
+  function getCommentTextareaFrom(el) {
+    if (!(el instanceof HTMLTextAreaElement) || el.readOnly || el.disabled) return null;
+    if (el.closest('.bb-asset-drawer')) return null;
+    if (!el.matches('.reply-input textarea.content-edit')) return null;
+    return el;
+  }
+
+  function getFavoriteWheelItems() {
+    let list = favoriteStickersCache;
+    if (Array.isArray(stickerAllPacks) && stickerAllPacks.length > 0) {
+      const validIds = new Set(stickerAllPacks.map((p) => String(p.id)));
+      list = list.filter((r) => validIds.has(String(r.sticker_group)));
+    }
+    return list.map((r) => ({
+      packId: r.sticker_group,
+      sid: r.sticker_img,
+      key: stickerKey(r.sticker_group, r.sticker_img),
+      url: `https://im.bahamut.com.tw/sticker/${r.sticker_group}/${r.sticker_img}.png`,
+      customName: stickerNamesMap[stickerKey(r.sticker_group, r.sticker_img)] || ''
+    }));
+  }
+
+  function resolveWheelProfile(anchorWidth) {
+    const usable = Math.min(anchorWidth || 0, window.innerWidth - 24);
+    return usable >= 540 ? WHEEL_PROFILES.wide : WHEEL_PROFILES.compact;
+  }
+
+  function clearWheelNodes() {
+    for (const node of wheelNodeMap.values()) {
+      node.remove();
+    }
+    wheelNodeMap.clear();
+  }
+
+  function ensureWheelLoadedForTarget() {
+    if (!wheelItems.length) return false;
+    const needed = Math.ceil(wheelTargetPos) + WHEEL_PREFETCH_MARGIN + 1;
+    if (needed > wheelLoadedCount && wheelLoadedCount < wheelItems.length) {
+      const batches = Math.ceil((needed - wheelLoadedCount) / WHEEL_LOAD_BATCH);
+      wheelLoadedCount = Math.min(wheelItems.length, wheelLoadedCount + batches * WHEEL_LOAD_BATCH);
+      if (wheelEl) wheelEl.dataset.swLoaded = String(wheelLoadedCount);
+      return true;
+    }
+    return false;
+  }
+
+  function updateWheelMetaBar() {
+    if (!wheelEl) return;
+    const metaEl = wheelEl.querySelector('[data-sw-meta]');
+    const prevBtn = wheelEl.querySelector('[data-sw-prev]');
+    const nextBtn = wheelEl.querySelector('[data-sw-next]');
+    const total = wheelItems.length;
+    const centerIdx = total > 0 ? Math.min(total - 1, Math.max(0, Math.round(wheelTargetPos))) : 0;
+
+    if (metaEl) {
+      if (wheelHoveredName) {
+        metaEl.textContent = `★ ${wheelHoveredName}`;
+      } else {
+        metaEl.textContent = `★ 最愛 ${centerIdx + 1} / ${total}`;
+      }
+    }
+    if (prevBtn) prevBtn.disabled = wheelTargetPos <= 0.01;
+    if (nextBtn) nextBtn.disabled = total <= 1 || wheelTargetPos >= total - 1 - 0.01;
+    wheelEl.dataset.swTotal = String(total);
+    wheelEl.dataset.swLoaded = String(wheelLoadedCount);
+    wheelEl.dataset.swCenter = String(centerIdx);
+  }
+
+  function createWheelBubble(idx, item) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'bb-sw-item';
+    btn.dataset.swIdx = String(idx);
+    btn.dataset.stickerKey = item.key;
+    btn.title = item.customName ? `${item.customName}（點擊插入）` : '點擊插入最愛貼圖';
+    btn.setAttribute('aria-label', item.customName ? `插入貼圖 ${item.customName}` : '插入最愛貼圖');
+
+    const inner = document.createElement('span');
+    inner.className = 'bb-sw-item-inner';
+
+    const img = document.createElement('img');
+    img.src = item.url;
+    img.alt = item.customName || '';
+    img.draggable = false;
+    inner.appendChild(img);
+    btn.appendChild(inner);
+
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+    btn.addEventListener('mouseenter', () => {
+      wheelHoveredName = item.customName || '';
+      if (wheelHoveredName) updateWheelMetaBar();
+    });
+    btn.addEventListener('mouseleave', () => {
+      if (wheelHoveredName) {
+        wheelHoveredName = '';
+        updateWheelMetaBar();
+      }
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (wheelDragMoved) return;
+      if (!wheelTextarea || !wheelTextarea.isConnected) {
+        closeStickerWheel();
+        return;
+      }
+      insertTextareaValue(wheelTextarea, `${item.url} `);
+      recordRecentSticker(item.packId, item.sid);
+      inner.classList.remove('is-picked');
+      void inner.offsetWidth;
+      inner.classList.add('is-picked');
+    });
+
+    return btn;
+  }
+
+  function renderWheelFrame() {
+    if (!wheelEl || !wheelOpen) return;
+    const stage = wheelEl.querySelector('[data-sw-stage]');
+    if (!stage) return;
+
+    const p = wheelProfile;
+    const total = wheelItems.length;
+    if (!total) {
+      clearWheelNodes();
+      return;
+    }
+
+    const minIdx = Math.max(0, Math.floor(wheelCurrentPos) - p.renderHalf);
+    const maxIdx = Math.min(wheelLoadedCount - 1, Math.ceil(wheelCurrentPos) + p.renderHalf);
+
+    // Prune bubbles outside the active sliding window
+    for (const [idx, node] of wheelNodeMap.entries()) {
+      if (idx < minIdx || idx > maxIdx) {
+        node.remove();
+        wheelNodeMap.delete(idx);
+      }
+    }
+
+    const centerX = p.stageW / 2;
+    const halfB = p.bubbleSize / 2;
+    const stepRad = (p.stepDeg * Math.PI) / 180;
+
+    for (let idx = minIdx; idx <= maxIdx; idx++) {
+      const item = wheelItems[idx];
+      if (!item) continue;
+      let node = wheelNodeMap.get(idx);
+      if (!node) {
+        node = createWheelBubble(idx, item);
+        wheelNodeMap.set(idx, node);
+        stage.appendChild(node);
+      }
+
+      const rel = idx - wheelCurrentPos;
+      const absRel = Math.abs(rel);
+      const theta = rel * stepRad;
+      const x = p.radius * Math.sin(theta);
+      const dropY = p.radius * (1 - Math.cos(theta));
+
+      // Smooth scale: peak 1.08~1.10 at center, gently tapering along outer arc
+      const scale = Math.max(0.7, 1.08 - absRel * 0.075);
+
+      // Smooth opacity: crisp across visible halfSlots, smooth fade out in buffer slot
+      let opacity = 1;
+      if (absRel > p.halfSlots) {
+        opacity = Math.max(0, 1 - (absRel - p.halfSlots) / 0.85);
+      } else if (absRel > p.halfSlots - 1) {
+        opacity = 1 - (absRel - (p.halfSlots - 1)) * 0.12;
+      }
+
+      const px = (centerX + x - halfB).toFixed(2);
+      const py = (p.peakY + dropY - halfB).toFixed(2);
+      node.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${scale.toFixed(3)})`;
+      node.style.opacity = opacity.toFixed(3);
+      node.style.zIndex = String(20 - Math.min(18, Math.round(absRel * 4)));
+      node.style.pointerEvents = opacity > 0.15 ? 'auto' : 'none';
+      node.classList.toggle('is-center', absRel < 0.48);
+    }
+  }
+
+  function scheduleWheelAnimation() {
+    if (wheelRafId) return;
+    const step = () => {
+      wheelRafId = 0;
+      if (!wheelOpen) return;
+      const diff = wheelTargetPos - wheelCurrentPos;
+      if (Math.abs(diff) < 0.004) {
+        wheelCurrentPos = wheelTargetPos;
+        renderWheelFrame();
+        return;
+      }
+      wheelCurrentPos += diff * 0.24;
+      renderWheelFrame();
+      wheelRafId = requestAnimationFrame(step);
+    };
+    wheelRafId = requestAnimationFrame(step);
+  }
+
+  function scrollWheelBy(deltaSlots) {
+    if (!wheelOpen || !wheelItems.length) return;
+    const maxPos = Math.max(0, wheelItems.length - 1);
+    const next = Math.min(maxPos, Math.max(0, wheelTargetPos + deltaSlots));
+    if (Math.abs(next - wheelTargetPos) < 0.0001) return;
+    wheelTargetPos = next;
+    ensureWheelLoadedForTarget();
+    updateWheelMetaBar();
+    scheduleWheelAnimation();
+  }
+
+  let wheelDragActive = false;
+  let wheelDragStartX = 0;
+  let wheelDragStartPos = 0;
+  let wheelDragMoved = false;
+
+  function ensureStickerWheel() {
+    if (wheelEl && wheelEl.isConnected) return wheelEl;
+    if (!document.body) return null;
+
+    const el = document.createElement('div');
+    el.className = 'bb-sticker-wheel';
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', '最愛貼圖輪盤');
+    el.hidden = true;
+    el.innerHTML = `
+      <div class="bb-sw-stage" data-sw-stage></div>
+      <div class="bb-sw-bar" data-sw-bar>
+        <button type="button" class="bb-sw-nav" data-sw-prev title="往前捲動" aria-label="往前捲動">‹</button>
+        <span class="bb-sw-meta" data-sw-meta>★ 最愛</span>
+        <button type="button" class="bb-sw-nav" data-sw-next title="往後捲動" aria-label="往後捲動">›</button>
+        <button type="button" class="bb-sw-close" data-sw-close title="暫時隱藏輪盤 (Esc)" aria-label="隱藏輪盤">✕</button>
+      </div>
+    `;
+
+    const stage = el.querySelector('[data-sw-stage]');
+    const bar = el.querySelector('[data-sw-bar]');
+    stage.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+    bar.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+
+    el.querySelector('[data-sw-prev]').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      scrollWheelBy(-wheelProfile.stepClick);
+    });
+    el.querySelector('[data-sw-next]').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      scrollWheelBy(wheelProfile.stepClick);
+    });
+    el.querySelector('[data-sw-close]').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeStickerWheel();
+    });
+
+    // Wheel scrolling anywhere on bubbles or control bar rotates the arc without scrolling background page
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        if (!wheelOpen) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const primary = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (!primary) return;
+        // Normalize mouse wheel notches (~100px) to ~1.1 slots and fine trackpad deltas smoothly
+        const step = Math.sign(primary) * Math.min(2.6, Math.max(0.35, Math.abs(primary) / 88));
+        scrollWheelBy(step);
+      },
+      { passive: false }
+    );
+
+    // Horizontal pointer drag on bubbles to spin the wheel smoothly
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !(e.target instanceof Element)) return;
+      if (!e.target.closest('.bb-sw-item')) return;
+      wheelDragActive = true;
+      wheelDragMoved = false;
+      wheelDragStartX = e.clientX;
+      wheelDragStartPos = wheelTargetPos;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!wheelDragActive || !wheelOpen) return;
+      const dx = e.clientX - wheelDragStartX;
+      if (!wheelDragMoved && Math.abs(dx) >= 8) {
+        wheelDragMoved = true;
+        wheelEl?.classList.add('is-dragging');
+      }
+      if (wheelDragMoved) {
+        const pxPerSlot = wheelProfile.mode === 'wide' ? 84 : 74;
+        const maxPos = Math.max(0, wheelItems.length - 1);
+        wheelTargetPos = Math.min(maxPos, Math.max(0, wheelDragStartPos - dx / pxPerSlot));
+        ensureWheelLoadedForTarget();
+        updateWheelMetaBar();
+        scheduleWheelAnimation();
+      }
+    });
+    const endDrag = () => {
+      if (!wheelDragActive) return;
+      wheelDragActive = false;
+      wheelEl?.classList.remove('is-dragging');
+      if (wheelDragMoved) {
+        wheelTargetPos = Math.round(wheelTargetPos);
+        ensureWheelLoadedForTarget();
+        updateWheelMetaBar();
+        scheduleWheelAnimation();
+        setTimeout(() => {
+          wheelDragMoved = false;
+        }, 40);
+      }
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+
+    document.body.appendChild(el);
+    wheelEl = el;
+    return el;
+  }
+
+  function updateWheelPosition() {
+    if (!wheelOpen || !wheelEl || !wheelTextarea || !wheelAnchorEl) return;
+    if (!wheelTextarea.isConnected || !wheelAnchorEl.isConnected) {
+      closeStickerWheel();
+      return;
+    }
+
+    // Close if preview dialog / wall card is closed or inactive
+    const dialogBackdrop = wheelTextarea.closest('.bb-notice-dialog-backdrop');
+    if (dialogBackdrop && !dialogBackdrop.classList.contains('bb-open')) {
+      closeStickerWheel();
+      return;
+    }
+    const wallCard = wheelTextarea.closest('.bb-wall-card');
+    if (wallCard && !wallCard.classList.contains('bb-wall-card--active')) {
+      closeStickerWheel();
+      return;
+    }
+
+    const rect = wheelAnchorEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) {
+      closeStickerWheel();
+      return;
+    }
+
+    const nextProfile = resolveWheelProfile(rect.width);
+    if (nextProfile !== wheelProfile) {
+      wheelProfile = nextProfile;
+      wheelEl.dataset.swMode = wheelProfile.mode;
+      wheelEl.style.setProperty('--bb-sw-w', `${wheelProfile.stageW}px`);
+      wheelEl.style.setProperty('--bb-sw-h', `${wheelProfile.stageH}px`);
+      wheelEl.style.setProperty('--bb-sw-bubble', `${wheelProfile.bubbleSize}px`);
+      renderWheelFrame();
+    }
+
+    const stageW = wheelProfile.stageW;
+    const stageH = wheelProfile.stageH;
+    const centerX = rect.left + rect.width / 2;
+    const marginX = 8;
+    const clampedLeft = Math.round(
+      Math.min(
+        Math.max(marginX, window.innerWidth - stageW - marginX),
+        Math.max(marginX, centerX - stageW / 2)
+      )
+    );
+    const gapAbove = wheelProfile.mode === 'wide' ? 6 : 4;
+    const clampedTop = Math.round(Math.max(8, rect.top - stageH - gapAbove));
+
+    wheelEl.style.left = `${clampedLeft}px`;
+    wheelEl.style.top = `${clampedTop}px`;
+  }
+
+  function scheduleWheelPositionSync() {
+    if (!wheelOpen || wheelPosRafId) return;
+    wheelPosRafId = requestAnimationFrame(() => {
+      wheelPosRafId = 0;
+      updateWheelPosition();
+    });
+  }
+
+  async function openStickerWheelFor(textarea) {
+    if (!drawerSettings.enabled || !drawerSettings.stickerWheelEnabled || isOpen) return;
+    if (!textarea || !textarea.isConnected) return;
+
+    await loadStickerLocalData();
+    // Re-check after async local storage read in case focus changed or drawer opened
+    if (!drawerSettings.enabled || !drawerSettings.stickerWheelEnabled || isOpen) return;
+    if (document.activeElement !== textarea) return;
+
+    const items = getFavoriteWheelItems();
+    if (!items.length) {
+      closeStickerWheel();
+      return;
+    }
+
+    const el = ensureStickerWheel();
+    if (!el) return;
+
+    const sameTextarea = wheelOpen && wheelTextarea === textarea;
+    const anchor = textarea.closest('.reply-input') || textarea;
+    const anchorRect = anchor.getBoundingClientRect();
+    if (anchorRect.width <= 0 || anchorRect.height <= 0) return;
+
+    wheelTextarea = textarea;
+    wheelAnchorEl = anchor;
+    wheelProfile = resolveWheelProfile(anchorRect.width);
+    wheelItems = items;
+    wheelHoveredName = '';
+
+    if (!sameTextarea) {
+      clearWheelNodes();
+      wheelLoadedCount = Math.min(items.length, WHEEL_INITIAL_LOAD);
+      const initialCenter = Math.min(wheelProfile.halfSlots, Math.max(0, (items.length - 1) / 2));
+      wheelCurrentPos = initialCenter;
+      wheelTargetPos = initialCenter;
+    } else {
+      wheelLoadedCount = Math.min(items.length, Math.max(wheelLoadedCount, WHEEL_INITIAL_LOAD));
+      const maxPos = Math.max(0, items.length - 1);
+      wheelTargetPos = Math.min(maxPos, wheelTargetPos);
+      wheelCurrentPos = Math.min(maxPos, wheelCurrentPos);
+    }
+
+    el.dataset.swMode = wheelProfile.mode;
+    el.style.setProperty('--bb-sw-w', `${wheelProfile.stageW}px`);
+    el.style.setProperty('--bb-sw-h', `${wheelProfile.stageH}px`);
+    el.style.setProperty('--bb-sw-bubble', `${wheelProfile.bubbleSize}px`);
+
+    wheelOpen = true;
+    el.hidden = false;
+    updateWheelMetaBar();
+    updateWheelPosition();
+    renderWheelFrame();
+
+    if (typeof ResizeObserver === 'function') {
+      wheelResizeObserver?.disconnect();
+      wheelResizeObserver = new ResizeObserver(scheduleWheelPositionSync);
+      wheelResizeObserver.observe(anchor);
+    }
+
+    requestAnimationFrame(() => {
+      if (wheelOpen && wheelEl) {
+        wheelEl.classList.add('bb-open');
+      }
+    });
+  }
+
+  function closeStickerWheel() {
+    if (wheelRafId) {
+      cancelAnimationFrame(wheelRafId);
+      wheelRafId = 0;
+    }
+    if (wheelPosRafId) {
+      cancelAnimationFrame(wheelPosRafId);
+      wheelPosRafId = 0;
+    }
+    wheelResizeObserver?.disconnect();
+    wheelResizeObserver = null;
+    wheelOpen = false;
+    wheelTextarea = null;
+    wheelAnchorEl = null;
+    wheelHoveredName = '';
+    if (wheelEl) {
+      wheelEl.classList.remove('bb-open', 'is-dragging');
+      wheelEl.hidden = true;
+    }
+  }
+
+  function refreshOpenStickerWheelItems() {
+    if (!wheelOpen || !wheelEl) return;
+    const nextItems = getFavoriteWheelItems();
+    if (!nextItems.length) {
+      closeStickerWheel();
+      return;
+    }
+    wheelItems = nextItems;
+    wheelLoadedCount = Math.min(nextItems.length, Math.max(wheelLoadedCount, WHEEL_INITIAL_LOAD));
+    const maxPos = Math.max(0, nextItems.length - 1);
+    wheelTargetPos = Math.min(maxPos, wheelTargetPos);
+    wheelCurrentPos = Math.min(maxPos, wheelCurrentPos);
+    clearWheelNodes();
+    updateWheelMetaBar();
+    renderWheelFrame();
+  }
+
+  window.addEventListener('scroll', scheduleWheelPositionSync, true);
+  window.addEventListener('resize', scheduleWheelPositionSync, { passive: true });
 
   // ---------- Inject Trigger inside Quick Reply .option .toolbar ----------
   function injectQuickReplyTrigger() {
@@ -1717,11 +2269,19 @@
               if (node.matches('.bb-notice-dialog-backdrop') && !node._bbDrawerBackdropObserved) {
                 node._bbDrawerBackdropObserved = true;
                 const bdMo = new MutationObserver(() => {
-                  if (isOpen && !node.classList.contains('bb-open')) {
-                    const targetInDialog =
-                      lastTarget?.kind === 'textarea' &&
-                      (!lastTarget.el.isConnected || lastTarget.el.closest('.bb-notice-dialog-backdrop') === node);
-                    if (targetInDialog) closeDrawer();
+                  if (!node.classList.contains('bb-open')) {
+                    if (isOpen) {
+                      const targetInDialog =
+                        lastTarget?.kind === 'textarea' &&
+                        (!lastTarget.el.isConnected || lastTarget.el.closest('.bb-notice-dialog-backdrop') === node);
+                      if (targetInDialog) closeDrawer();
+                    }
+                    if (
+                      wheelOpen &&
+                      (!wheelTextarea?.isConnected || wheelTextarea.closest('.bb-notice-dialog-backdrop') === node)
+                    ) {
+                      closeStickerWheel();
+                    }
                   }
                 });
                 bdMo.observe(node, { attributes: true, attributeFilter: ['class'] });
@@ -1729,12 +2289,19 @@
             }
           }
           for (const node of m.removedNodes) {
-            if (node instanceof Element && isOpen) {
+            if (node instanceof Element) {
               if (
-                node.matches('.bb-notice-dialog-backdrop') ||
-                (lastTarget?.kind === 'textarea' && !lastTarget.el.isConnected)
+                isOpen &&
+                (node.matches('.bb-notice-dialog-backdrop') ||
+                  (lastTarget?.kind === 'textarea' && !lastTarget.el.isConnected))
               ) {
                 closeDrawer();
+              }
+              if (
+                wheelOpen &&
+                (node.matches('.bb-notice-dialog-backdrop') || !wheelTextarea?.isConnected)
+              ) {
+                closeStickerWheel();
               }
             }
           }
@@ -1747,13 +2314,23 @@
     bodyMo.observe(document.body, { childList: true, subtree: true });
   }
 
-  // Click outside drawer & outside Quick Reply / Comment editors -> auto-close drawer
+  // Click outside drawer / wheel & outside editors -> auto-close cleanly
   document.addEventListener(
     'mousedown',
     (e) => {
-      if (!isOpen) return;
       const t = e.target;
       if (!(t instanceof Element)) return;
+
+      if (wheelOpen) {
+        const insideWheel = Boolean(t.closest('.bb-sticker-wheel'));
+        const insideActiveReply = Boolean(wheelAnchorEl && wheelAnchorEl.contains(t));
+        const clickedOtherComment = Boolean(t.closest('.reply-input textarea.content-edit'));
+        if (!insideWheel && !insideActiveReply && !clickedOtherComment) {
+          closeStickerWheel();
+        }
+      }
+
+      if (!isOpen) return;
       if (
         t.closest('.bb-asset-drawer') ||
         t.closest('.bb-ad-rename-backdrop') ||
@@ -1782,6 +2359,12 @@
       if (target) {
         lastTarget = target;
         if (isOpen) updateTargetPill();
+      }
+      const commentTa = getCommentTextareaFrom(e.target);
+      if (commentTa) {
+        void openStickerWheelFor(commentTa);
+      } else if (wheelOpen && !(e.target instanceof Element && e.target.closest('.bb-sticker-wheel'))) {
+        closeStickerWheel();
       }
     },
     true
@@ -1812,11 +2395,19 @@
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape' && isOpen) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (renamingSticker) closeStickerRename();
-        else closeDrawer();
+      if (e.key === 'Escape') {
+        if (isOpen) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (renamingSticker) closeStickerRename();
+          else closeDrawer();
+          return;
+        }
+        if (wheelOpen) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          closeStickerWheel();
+        }
       }
     },
     true
@@ -1870,8 +2461,13 @@
       }
       if (changes[FAVORITE_STICKERS_KEY]) {
         const changed = setFavoriteStickersCache(changes[FAVORITE_STICKERS_KEY].newValue);
-        if (changed && isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
-          renderSelectedStickerPack({ preserveScroll: true });
+        if (changed) {
+          if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
+            renderSelectedStickerPack({ preserveScroll: true });
+          }
+          if (wheelOpen) {
+            refreshOpenStickerWheelItems();
+          }
         }
       }
       if (changes[STICKER_NAMES_KEY]) {
@@ -1879,6 +2475,9 @@
         stickerNamesMap = raw && typeof raw === 'object' ? { ...raw } : {};
         if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
           renderSelectedStickerPack();
+        }
+        if (wheelOpen) {
+          refreshOpenStickerWheelItems();
         }
       }
       if (changes[TAB_STATE_KEY]) {
@@ -1897,6 +2496,7 @@
     bindEditorFocus();
     observeModalClosures();
     observeDynamicDom();
+    void loadStickerLocalData();
   }
 
   if (document.readyState === 'loading') {

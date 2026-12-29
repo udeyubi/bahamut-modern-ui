@@ -21,7 +21,8 @@ const AD_SETTINGS_KEY = 'bb_asset_drawer_settings';
 const AD_DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
   hideNativeCommentBtns: false,
-  recentStickerLimit: 32
+  recentStickerLimit: 32,
+  stickerWheelEnabled: true
 });
 
 const SOUND_SETTINGS_KEY = 'bb_notice_sound_settings';
@@ -82,7 +83,8 @@ function normalizeAdSettings(raw) {
   return {
     enabled: src.enabled !== false,
     hideNativeCommentBtns: Boolean(src.hideNativeCommentBtns),
-    recentStickerLimit: clamped
+    recentStickerLimit: clamped,
+    stickerWheelEnabled: src.stickerWheelEnabled !== false
   };
 }
 
@@ -145,6 +147,7 @@ const uploaderSection = document.getElementById('uploaderSection');
 const assetDrawerSection = document.getElementById('assetDrawerSection');
 const adEnabledToggle = document.getElementById('adEnabledToggle');
 const adSubSettings = document.getElementById('adSubSettings');
+const adStickerWheelToggle = document.getElementById('adStickerWheelToggle');
 const adHideNativeCommentToggle = document.getElementById('adHideNativeCommentToggle');
 const adRecentLimitInput = document.getElementById('adRecentLimitInput');
 const reloadBanner = document.getElementById('reloadBanner');
@@ -915,6 +918,7 @@ async function handleCustomSoundFileSelected(file) {
 function renderAdSettings(nextSettings) {
   adSettings = normalizeAdSettings(nextSettings);
   if (adEnabledToggle) adEnabledToggle.checked = adSettings.enabled;
+  if (adStickerWheelToggle) adStickerWheelToggle.checked = adSettings.stickerWheelEnabled;
   if (adHideNativeCommentToggle) adHideNativeCommentToggle.checked = adSettings.hideNativeCommentBtns;
   if (adRecentLimitInput) adRecentLimitInput.value = String(adSettings.recentStickerLimit);
   if (adSubSettings) adSubSettings.hidden = !adSettings.enabled;
@@ -1686,6 +1690,10 @@ imgUploaderToggle?.addEventListener('change', () => {
 
 adEnabledToggle?.addEventListener('change', () => {
   saveAdSettings({ enabled: adEnabledToggle.checked });
+});
+
+adStickerWheelToggle?.addEventListener('change', () => {
+  saveAdSettings({ stickerWheelEnabled: adStickerWheelToggle.checked });
 });
 
 adHideNativeCommentToggle?.addEventListener('change', () => {
