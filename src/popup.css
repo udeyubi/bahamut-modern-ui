@@ -1264,10 +1264,25 @@ body {
   display: none;
 }
 
+.bb-row-title-inline {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 .bb-bg-credit-link {
+  font-size: 11px;
+  line-height: 1.3;
   color: var(--bb-accent);
   text-decoration: none;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.bb-bg-credit-link[hidden] {
+  display: none;
 }
 
 .bb-bg-credit-link:hover {

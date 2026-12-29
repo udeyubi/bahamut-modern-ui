@@ -111,6 +111,14 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
       filledDotCount: document.querySelectorAll('#bgRotateIntervalDots .bb-bg-step-dot.is-filled').length,
       intervalVal: document.getElementById('bgRotateIntervalVal')?.textContent?.trim(),
       creditHidden: document.getElementById('bgRightFillCredit')?.hidden,
+      creditSingleLine: (() => {
+        const credit = document.getElementById('bgRightFillCredit');
+        const label = document.querySelector('label[for="bgCustomFitSelect"]');
+        if (!credit || !label) return false;
+        const cRect = credit.getBoundingClientRect();
+        const lRect = label.getBoundingClientRect();
+        return credit.getClientRects().length === 1 && Math.abs(cRect.top - lRect.top) < 6;
+      })(),
       quotaMeta: document.getElementById('bgGalleryMeta')?.textContent?.trim(),
       overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth
     };
@@ -119,7 +127,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   assert(galleryRes.thumbCount === 3 && galleryRes.hasAddTile, 'Gallery renders 3 thumbnails plus + add tile', galleryRes);
   assert(galleryRes.counter === '1 / 3', 'Preview counter displays 1 / 3', galleryRes);
   assert(galleryRes.badge === '輪播中 (3)', 'Badge displays 輪播中 (3)', galleryRes);
-  assert(galleryRes.intervalHidden === false && galleryRes.creditHidden === false, 'Interval settings and credit link visible', galleryRes);
+  assert(galleryRes.intervalHidden === false && galleryRes.creditHidden === false && galleryRes.creditSingleLine === true, 'Interval settings and inline single-line credit link visible', galleryRes);
   assert(galleryRes.dotCount === 11 && galleryRes.filledDotCount === 6 && galleryRes.intervalVal === '30 秒', 'Dot-tick slider renders 11 stops with 30 秒 active at center', galleryRes);
   assert(!galleryRes.overflowX, 'Popup with gallery has zero horizontal overflow', galleryRes);
 
