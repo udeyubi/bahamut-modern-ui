@@ -86,7 +86,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
         cardOpacity: 72,
         cardBlur: true,
         rotateMode: 'interval',
-        rotateIntervalMin: 5,
+        rotateIntervalSec: 30,
         rotateShuffle: true,
         activeImageId: g1.id
       }
@@ -100,6 +100,9 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
       counter: document.getElementById('bgPreviewCounter')?.textContent?.trim(),
       badge: document.getElementById('bgPatternCurrentLabel')?.textContent?.trim(),
       intervalHidden: document.getElementById('bgIntervalSettings')?.hidden,
+      dotCount: document.querySelectorAll('#bgRotateIntervalDots .bb-bg-step-dot').length,
+      filledDotCount: document.querySelectorAll('#bgRotateIntervalDots .bb-bg-step-dot.is-filled').length,
+      intervalVal: document.getElementById('bgRotateIntervalVal')?.textContent?.trim(),
       creditHidden: document.getElementById('bgRightFillCredit')?.hidden,
       quotaMeta: document.getElementById('bgGalleryMeta')?.textContent?.trim(),
       overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth
@@ -110,7 +113,24 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   assert(galleryRes.counter === '1 / 3', 'Preview counter displays 1 / 3', galleryRes);
   assert(galleryRes.badge === '輪播中 (3)', 'Badge displays 輪播中 (3)', galleryRes);
   assert(galleryRes.intervalHidden === false && galleryRes.creditHidden === false, 'Interval settings and credit link visible', galleryRes);
+  assert(galleryRes.dotCount === 11 && galleryRes.filledDotCount === 6 && galleryRes.intervalVal === '30 秒', 'Dot-tick slider renders 11 stops with 30 秒 active at center', galleryRes);
   assert(!galleryRes.overflowX, 'Popup with gallery has zero horizontal overflow', galleryRes);
+
+  // Test moving interval slider to min (1 秒) and max (30 分鐘) then back to 15 秒
+  const sliderSweep = await evalJs(`(() => {
+    const r = document.getElementById('bgRotateIntervalRange');
+    const setIdx = (i) => {
+      r.value = String(i);
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+      r.dispatchEvent(new Event('change', { bubbles: true }));
+      return document.getElementById('bgRotateIntervalVal')?.textContent?.trim();
+    };
+    const minVal = setIdx(0);
+    const maxVal = setIdx(10);
+    const midVal = setIdx(4);
+    return { minVal, maxVal, midVal };
+  })()`);
+  assert(sliderSweep.minVal === '1 秒' && sliderSweep.maxVal === '30 分鐘' && sliderSweep.midVal === '15 秒', 'Interval slider maps 1 秒..30 分鐘 stops accurately', sliderSweep);
 
   // Click Next arrow to advance to 2 / 3
   await realClick('#bgNextBtn');

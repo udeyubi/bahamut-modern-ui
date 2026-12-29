@@ -175,8 +175,10 @@
     removeXfadeLayers();
     const isDark = html.getAttribute('data-theme') === 'dark';
     const overlay = isDark ? vars.overlayDark : vars.overlayLight;
+    const durationMs = norm.rotateIntervalSec <= 3 ? 350 : 600;
     const layer = document.createElement('div');
     layer.className = 'bb-bg-xfade-layer';
+    layer.style.transitionDuration = `${durationMs}ms`;
     layer.style.backgroundColor = vars.fillColor;
     layer.style.backgroundImage = `${overlay}, ${vars.featherLayer}, ${vars.image}`;
     layer.style.backgroundSize = `100% 100%, 100% 100%, ${vars.size}`;
@@ -195,7 +197,7 @@
       }
       commitImageVars(html, norm, img, vars);
       layer.remove();
-    }, 640);
+    }, durationMs + 40);
   }
 
   function resolveInitialImage(norm, gallery) {
@@ -230,7 +232,7 @@
     if (currentSettings.rotateMode !== 'interval') return;
     if (currentGallery.length < 2) return;
 
-    const ms = Math.max(1, currentSettings.rotateIntervalMin) * 60 * 1000;
+    const ms = Math.max(1, currentSettings.rotateIntervalSec) * 1000;
     rotateTimer = setInterval(() => {
       if (document.hidden || !currentSettings.enabled || currentGallery.length < 2) return;
       const nextImg = CORE.pickNextImage(currentGallery, activeImage?.id || '', currentSettings.rotateShuffle);

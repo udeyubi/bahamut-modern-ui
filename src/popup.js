@@ -113,7 +113,10 @@ const bgCustomChooseBtn = document.getElementById('bgCustomChooseBtn');
 const bgCustomClearBtn = document.getElementById('bgCustomClearBtn');
 const bgRotateModeSelect = document.getElementById('bgRotateModeSelect');
 const bgIntervalSettings = document.getElementById('bgIntervalSettings');
-const bgRotateIntervalSelect = document.getElementById('bgRotateIntervalSelect');
+const bgRotateIntervalRange = document.getElementById('bgRotateIntervalRange');
+const bgRotateIntervalVal = document.getElementById('bgRotateIntervalVal');
+const bgRotateIntervalFill = document.getElementById('bgRotateIntervalFill');
+const bgRotateIntervalDots = document.getElementById('bgRotateIntervalDots');
 const bgRotateShuffleToggle = document.getElementById('bgRotateShuffleToggle');
 const bgCustomFitSelect = document.getElementById('bgCustomFitSelect');
 const bgRightFillCredit = document.getElementById('bgRightFillCredit');
@@ -203,7 +206,7 @@ let bgSettings = BG_CORE
       cardOpacity: 78,
       cardBlur: true,
       rotateMode: 'fixed',
-      rotateIntervalMin: 5,
+      rotateIntervalSec: 30,
       rotateShuffle: true,
       activeImageId: ''
     };
@@ -459,6 +462,41 @@ function renderBgFileSummary() {
   }
 }
 
+function buildBgIntervalDots() {
+  if (!BG_CORE || !bgRotateIntervalDots) return;
+  bgRotateIntervalDots.replaceChildren();
+  const steps = BG_CORE.ROTATE_INTERVAL_STEPS;
+  if (bgRotateIntervalRange) {
+    bgRotateIntervalRange.min = '0';
+    bgRotateIntervalRange.max = String(steps.length - 1);
+  }
+  for (let i = 0; i < steps.length; i++) {
+    const dot = document.createElement('span');
+    dot.className = 'bb-bg-step-dot';
+    dot.dataset.stepIndex = String(i);
+    bgRotateIntervalDots.appendChild(dot);
+  }
+}
+
+function renderBgIntervalSlider(sec) {
+  if (!BG_CORE) return;
+  const steps = BG_CORE.ROTATE_INTERVAL_STEPS;
+  const snapped = BG_CORE.snapIntervalSec(sec);
+  const idx = Math.max(0, steps.indexOf(snapped));
+  const pct = steps.length > 1 ? (idx / (steps.length - 1)) * 100 : 0;
+
+  if (bgRotateIntervalRange) bgRotateIntervalRange.value = String(idx);
+  if (bgRotateIntervalVal) bgRotateIntervalVal.textContent = BG_CORE.formatIntervalSec(snapped);
+  if (bgRotateIntervalFill) bgRotateIntervalFill.style.width = `${pct}%`;
+  if (bgRotateIntervalDots) {
+    for (const dot of bgRotateIntervalDots.querySelectorAll('.bb-bg-step-dot')) {
+      dot.classList.toggle('is-filled', Number(dot.dataset.stepIndex) <= idx);
+    }
+  }
+}
+
+buildBgIntervalDots();
+
 function renderBgSettings(nextSettings) {
   if (!BG_CORE) return;
   bgSettings = BG_CORE.normalizeSettings(nextSettings);
@@ -467,7 +505,7 @@ function renderBgSettings(nextSettings) {
   if (bgPatternSubSettings) bgPatternSubSettings.hidden = !bgSettings.enabled;
   if (bgRotateModeSelect) bgRotateModeSelect.value = bgSettings.rotateMode;
   if (bgIntervalSettings) bgIntervalSettings.hidden = bgSettings.rotateMode !== 'interval';
-  if (bgRotateIntervalSelect) bgRotateIntervalSelect.value = String(bgSettings.rotateIntervalMin);
+  renderBgIntervalSlider(bgSettings.rotateIntervalSec);
   if (bgRotateShuffleToggle) bgRotateShuffleToggle.checked = bgSettings.rotateShuffle;
   if (bgCustomFitSelect) bgCustomFitSelect.value = bgSettings.fitMode;
   if (bgRightFillCredit) bgRightFillCredit.hidden = bgSettings.fitMode !== 'right-fill';
@@ -1512,8 +1550,22 @@ bgRotateModeSelect?.addEventListener('change', () => {
   saveBgSettings({ rotateMode: bgRotateModeSelect.value });
 });
 
-bgRotateIntervalSelect?.addEventListener('change', () => {
-  saveBgSettings({ rotateIntervalMin: Number(bgRotateIntervalSelect.value) });
+bgRotateIntervalRange?.addEventListener('input', () => {
+  if (!BG_CORE) return;
+  const idx = Math.min(
+    BG_CORE.ROTATE_INTERVAL_STEPS.length - 1,
+    Math.max(0, Math.round(Number(bgRotateIntervalRange.value) || 0))
+  );
+  renderBgIntervalSlider(BG_CORE.ROTATE_INTERVAL_STEPS[idx]);
+});
+
+bgRotateIntervalRange?.addEventListener('change', () => {
+  if (!BG_CORE) return;
+  const idx = Math.min(
+    BG_CORE.ROTATE_INTERVAL_STEPS.length - 1,
+    Math.max(0, Math.round(Number(bgRotateIntervalRange.value) || 0))
+  );
+  saveBgSettings({ rotateIntervalSec: BG_CORE.ROTATE_INTERVAL_STEPS[idx] });
 });
 
 bgRotateShuffleToggle?.addEventListener('change', () => {

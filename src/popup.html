@@ -227,17 +227,32 @@
             </div>
 
             <div class="bb-bg-interval-sub" id="bgIntervalSettings" hidden>
-              <div class="bb-row bb-row-select">
-                <label class="bb-row-text" for="bgRotateIntervalSelect">
-                  <div class="bb-row-title">切換間隔</div>
-                </label>
-                <select class="bb-select" id="bgRotateIntervalSelect">
-                  <option value="1">1 分鐘</option>
-                  <option value="3">3 分鐘</option>
-                  <option value="5" selected>5 分鐘</option>
-                  <option value="10">10 分鐘</option>
-                  <option value="30">30 分鐘</option>
-                </select>
+              <div class="bb-bg-interval-block">
+                <div class="bb-bg-interval-head">
+                  <label class="bb-row-title" for="bgRotateIntervalRange">切換間隔</label>
+                  <span class="bb-bg-interval-val" id="bgRotateIntervalVal">30 秒</span>
+                </div>
+                <div class="bb-bg-step-slider" id="bgRotateIntervalSlider">
+                  <div class="bb-bg-step-track">
+                    <div class="bb-bg-step-fill" id="bgRotateIntervalFill"></div>
+                  </div>
+                  <div class="bb-bg-step-dots" id="bgRotateIntervalDots" aria-hidden="true"></div>
+                  <input
+                    type="range"
+                    class="bb-bg-step-range"
+                    id="bgRotateIntervalRange"
+                    min="0"
+                    max="10"
+                    step="1"
+                    value="5"
+                    aria-label="切換間隔"
+                  />
+                </div>
+                <div class="bb-bg-step-labels" aria-hidden="true">
+                  <span>1秒</span>
+                  <span>30秒</span>
+                  <span>30分</span>
+                </div>
               </div>
 
               <label class="bb-row bb-row-compact" for="bgRotateShuffleToggle">

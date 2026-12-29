@@ -17,7 +17,7 @@
   const FIT_MODES = Object.freeze(['cover', 'right-fill', 'contain-fill', 'tile']);
   const OVERLAY_MODES = Object.freeze(['left-fade', 'uniform', 'none']);
   const ROTATE_MODES = Object.freeze(['fixed', 'per-load', 'interval']);
-  const ROTATE_INTERVALS = Object.freeze([1, 3, 5, 10, 30]);
+  const ROTATE_INTERVAL_STEPS = Object.freeze([1, 3, 5, 10, 15, 30, 60, 180, 300, 600, 1800]);
 
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
@@ -27,10 +27,31 @@
     cardOpacity: 78,        // 35..100
     cardBlur: true,         // Frosted glass backdrop-filter on content cards
     rotateMode: 'fixed',    // 'fixed' | 'per-load' | 'interval'
-    rotateIntervalMin: 5,   // 1 | 3 | 5 | 10 | 30
+    rotateIntervalSec: 30,  // Discrete stop from ROTATE_INTERVAL_STEPS (1s..30m)
     rotateShuffle: true,    // Random order in interval mode
     activeImageId: ''       // Selected image id in fixed mode
   });
+
+  function snapIntervalSec(rawSec) {
+    const num = Number(rawSec);
+    if (!Number.isFinite(num) || num <= 0) return DEFAULT_SETTINGS.rotateIntervalSec;
+    let best = ROTATE_INTERVAL_STEPS[0];
+    let bestDiff = Math.abs(num - best);
+    for (const step of ROTATE_INTERVAL_STEPS) {
+      const diff = Math.abs(num - step);
+      if (diff < bestDiff) {
+        best = step;
+        bestDiff = diff;
+      }
+    }
+    return best;
+  }
+
+  function formatIntervalSec(sec) {
+    const snapped = snapIntervalSec(sec);
+    if (snapped < 60) return `${snapped} 秒`;
+    return `${Math.round(snapped / 60)} 分鐘`;
+  }
 
   function clampInt(val, min, max, fallback) {
     const num = Number(val);
@@ -56,10 +77,10 @@
     const cardOpacity = clampInt(src.cardOpacity, 35, 100, DEFAULT_SETTINGS.cardOpacity);
     const cardBlur = typeof src.cardBlur === 'boolean' ? src.cardBlur : DEFAULT_SETTINGS.cardBlur;
     const rotateMode = ROTATE_MODES.includes(src.rotateMode) ? src.rotateMode : DEFAULT_SETTINGS.rotateMode;
-    const intervalNum = Number(src.rotateIntervalMin);
-    const rotateIntervalMin = ROTATE_INTERVALS.includes(intervalNum)
-      ? intervalNum
-      : DEFAULT_SETTINGS.rotateIntervalMin;
+    const rawSec = src.rotateIntervalSec != null
+      ? Number(src.rotateIntervalSec)
+      : (src.rotateIntervalMin != null ? Number(src.rotateIntervalMin) * 60 : DEFAULT_SETTINGS.rotateIntervalSec);
+    const rotateIntervalSec = snapIntervalSec(rawSec);
     const rotateShuffle = typeof src.rotateShuffle === 'boolean'
       ? src.rotateShuffle
       : DEFAULT_SETTINGS.rotateShuffle;
@@ -72,7 +93,7 @@
       cardOpacity,
       cardBlur,
       rotateMode,
-      rotateIntervalMin,
+      rotateIntervalSec,
       rotateShuffle,
       activeImageId
     };
@@ -349,8 +370,10 @@
     FIT_MODES,
     OVERLAY_MODES,
     ROTATE_MODES,
-    ROTATE_INTERVALS,
+    ROTATE_INTERVAL_STEPS,
     DEFAULT_SETTINGS,
+    snapIntervalSec,
+    formatIntervalSec,
     normalizeSettings,
     normalizeCustomImage,
     normalizeGallery,
