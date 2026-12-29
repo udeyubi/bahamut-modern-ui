@@ -28,13 +28,15 @@ html[data-bb-bg-active="1"] {
   pointer-events: none;
   overflow: hidden;
   contain: strict;
+  opacity: var(--bb-bg-opacity, 1);
+  transition: opacity 0.2s ease;
 }
 
 .bb-bg-slide {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-color: transparent;
+  background-color: #f8f8f8;
   background-size: 100% 100%, 100% 100%, cover;
   background-repeat: no-repeat, no-repeat, no-repeat;
   background-position: 0 0, 0 0, center center;
@@ -46,8 +48,12 @@ html[data-bb-bg-active="1"] {
   transition: opacity 0.6s ease;
 }
 
+html[data-theme="dark"] .bb-bg-slide {
+  background-color: #111111;
+}
+
 .bb-bg-slide.is-visible {
-  opacity: var(--bb-bg-opacity, 1);
+  opacity: 1;
 }
 
 /* Optional slow Ken Burns push-in zoom (pure GPU scale, zero sub-pixel jump) */

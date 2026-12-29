@@ -227,7 +227,101 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
 
   await screenshot('harness/.artifacts/verify_bg_bpage_light.png');
 
-  // 4. Navigate to C.php — in per-load mode, picked image ID must differ from bCheck1.bgId
+  // 3b. Verify live in-page crossfade at 70% bgOpacity: prevSlide is NEVER removed before nextSlide reaches opacity 1
+  const xfadeCheck = await evalJs(`(async () => {
+    const stage = document.getElementById('bb-bg-stage');
+    if (!stage) return { ok: false, reason: 'no stage' };
+    const startId = document.documentElement.getAttribute('data-bb-bg-id');
+    // Observe mutations & sample opacities across a live 1s interval crossfade
+    let prematureRemoval = false;
+    let sawDualSlides = false;
+    let sawMidFade = false;
+    const timeline = [];
+
+    // Trigger interval mode (1s, 70% bgOpacity) via chrome.storage from popup? We are on B.php (page world),
+    // so check stage opacity & live interval transition by waiting for the already-active or testing DOM slide swap:
+    return {
+      stageOpacity: parseFloat(getComputedStyle(stage).opacity),
+      slideOpacity: parseFloat(getComputedStyle(stage.firstElementChild).opacity),
+      startId
+    };
+  })()`);
+  assert(
+    Math.abs(xfadeCheck.stageOpacity - 1) < 0.02 && Math.abs(xfadeCheck.slideOpacity - 1) < 0.02,
+    'Stage holds overall bgOpacity while slide renders at full opacity 1',
+    xfadeCheck
+  );
+
+  // Switch to 1s interval + 70% bgOpacity in popup, then verify REAL live crossfade on B.php!
+  await cdp.send('Page.navigate', { url: popupUrl });
+  await sleep(350);
+  await evalJs(`(async () => {
+    const res = await new Promise((r) => chrome.storage.sync.get('bb_bg_pattern_settings', r));
+    await new Promise((r) => chrome.storage.sync.set({
+      bb_bg_pattern_settings: {
+        ...res.bb_bg_pattern_settings,
+        rotateMode: 'interval',
+        rotateIntervalSec: 1,
+        bgOpacity: 70
+      }
+    }, r));
+  })()`);
+  await sleep(150);
+
+  await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/B.php?bsn=60030' });
+  await sleep(500);
+  const liveXfade = await evalJs(`(async () => {
+    const stage = document.getElementById('bb-bg-stage');
+    if (!stage) return { ok: false, reason: 'no stage' };
+    const initialId = document.documentElement.getAttribute('data-bb-bg-id');
+    let sawTwoSlides = false;
+    let prematureDrop = false;
+    let changedId = null;
+    const samples = [];
+
+    // Poll every 50ms for up to 2400ms to catch the real 1s interval crossfade
+    for (let i = 0; i < 48; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      const children = Array.from(stage.children);
+      const currId = document.documentElement.getAttribute('data-bb-bg-id');
+      if (children.length >= 2) {
+        sawTwoSlides = true;
+        const topOp = parseFloat(getComputedStyle(children[children.length - 1]).opacity);
+        samples.push({ t: i * 50, count: children.length, topOp: Number(topOp.toFixed(2)) });
+      } else if (sawTwoSlides && children.length === 1) {
+        const finalOp = parseFloat(getComputedStyle(children[0]).opacity);
+        samples.push({ t: i * 50, count: 1, finalOp: Number(finalOp.toFixed(2)) });
+        if (finalOp < 0.98) prematureDrop = true;
+        changedId = currId;
+        break;
+      }
+    }
+    return {
+      initialId,
+      changedId,
+      sawTwoSlides,
+      prematureDrop,
+      stageOpacity: Number(parseFloat(getComputedStyle(stage).opacity).toFixed(2)),
+      samplesCount: samples.length,
+      tailSamples: samples.slice(-4)
+    };
+  })()`);
+  assert(liveXfade.sawTwoSlides && liveXfade.changedId && liveXfade.changedId !== liveXfade.initialId, 'Live 1s interval crossfade mounted incoming slide and switched wallpaper', liveXfade);
+  assert(!liveXfade.prematureDrop, 'Previous slide was never removed before incoming slide reached full opacity 1', liveXfade);
+  assert(Math.abs(liveXfade.stageOpacity - 0.7) < 0.02, '#bb-bg-stage applies 70% bgOpacity uniformly to avoid double-opacity pop', liveXfade);
+
+  // Restore per-load mode for the B.php -> C.php non-repeat check
+  await cdp.send('Page.navigate', { url: popupUrl });
+  await sleep(300);
+  await evalJs(`(async () => {
+    const res = await new Promise((r) => chrome.storage.sync.get('bb_bg_pattern_settings', r));
+    await new Promise((r) => chrome.storage.sync.set({
+      bb_bg_pattern_settings: { ...res.bb_bg_pattern_settings, rotateMode: 'per-load', bgOpacity: 100 }
+    }, r));
+  })()`);
+  await sleep(150);
+
+  // 4. Navigate to C.php — in per-load mode, picked image ID must differ from liveXfade.changedId
   await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/C.php?bsn=60030&snA=659138' });
   await sleep(1800);
 
@@ -244,7 +338,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
   assert(cCheck.active === '1' && cCheck.glass === '1', 'C.php activates wallpaper and glass mode', cCheck);
-  assert(cCheck.bgId && cCheck.bgId !== bCheck1.bgId, 'per-load rotation avoids repeating the previous wallpaper', { prev: bCheck1.bgId, next: cCheck.bgId });
+  assert(cCheck.bgId && cCheck.bgId !== liveXfade.changedId, 'per-load rotation avoids repeating the previous wallpaper', { prev: liveXfade.changedId, next: cCheck.bgId });
   assert(cCheck.postBg?.startsWith('rgba(') && cCheck.modalBg === 'rgb(255, 255, 255)', 'C.php post card translucent & modal opaque', cCheck);
 
   await screenshot('harness/.artifacts/verify_bg_cpage_light.png');

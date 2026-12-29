@@ -84,7 +84,11 @@
 
   function applySlideStyles(slideEl, vars, isDark) {
     const overlay = isDark ? vars.overlayDark : vars.overlayLight;
-    slideEl.style.backgroundColor = vars.fillColor;
+    if (vars.fillColor && vars.fillColor !== 'transparent') {
+      slideEl.style.backgroundColor = vars.fillColor;
+    } else {
+      slideEl.style.removeProperty('background-color');
+    }
     slideEl.style.backgroundImage = `${overlay}, ${vars.featherLayer}, ${vars.image}`;
     slideEl.style.backgroundSize = `100% 100%, 100% 100%, ${vars.size}`;
     slideEl.style.backgroundRepeat = `no-repeat, no-repeat, ${vars.repeat}`;
@@ -197,23 +201,44 @@
       const durationMs = norm.rotateIntervalSec <= 3 ? 350 : 600;
       nextSlide.style.transitionDuration = `${durationMs}ms`;
       stage.appendChild(nextSlide);
-      // Trigger fade-in while nextSlide already runs Ken Burns continuously from frame 0
-      void nextSlide.offsetWidth;
-      nextSlide.classList.add('is-visible');
       activeSlideEl = nextSlide;
       activeImage = img;
 
-      setTimeout(() => {
+      let cleaned = false;
+      const cleanupPrev = () => {
+        if (cleaned) return;
+        cleaned = true;
+        nextSlide.removeEventListener('transitionend', onTransitionEnd);
+        clearTimeout(fallbackTimer);
         if (prevSlide && prevSlide !== activeSlideEl) {
           prevSlide.remove();
         }
-        // Clean up any stale slides left behind from rapid switching
-        for (const child of Array.from(stage.children)) {
-          if (child !== activeSlideEl && token === xfadeToken) {
-            child.remove();
+        if (token === xfadeToken) {
+          for (const child of Array.from(stage.children)) {
+            if (child !== activeSlideEl) child.remove();
           }
         }
-      }, durationMs + 50);
+      };
+
+      const onTransitionEnd = (e) => {
+        if (e.target === nextSlide && e.propertyName === 'opacity') {
+          cleanupPrev();
+        }
+      };
+
+      nextSlide.addEventListener('transitionend', onTransitionEnd);
+      const fallbackTimer = setTimeout(cleanupPrev, durationMs + 450);
+
+      // Double rAF guarantees browser paints opacity: 0 before starting opacity: 0 -> 1 fade
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (token !== xfadeToken || !nextSlide.isConnected) {
+            cleanupPrev();
+            return;
+          }
+          nextSlide.classList.add('is-visible');
+        });
+      });
     }
 
     try {
