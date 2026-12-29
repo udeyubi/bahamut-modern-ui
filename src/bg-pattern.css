@@ -103,6 +103,25 @@ html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-s
   background-color: rgba(0, 0, 0, 0.16) !important;
 }
 
+/* Replace Bahamut's opaque .c-reply__item:hover & .reply-input with subtle translucent tint */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__item:hover {
+  background: rgba(17, 126, 150, 0.06) !important;
+  border-radius: 6px;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__item:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-radius: 6px;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__editor .reply-input {
+  background: rgba(255, 255, 255, 0.55) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__editor .reply-input {
+  background: rgba(0, 0, 0, 0.28) !important;
+}
+
 /* Elevate hovered/focused card so option menus & popovers never tuck behind sibling frosted cards */
 html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section.bb-x-card:hover,
 html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section.bb-x-card:focus-within {
