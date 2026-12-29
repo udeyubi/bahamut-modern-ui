@@ -2,15 +2,22 @@
   'use strict';
 
   const SETTINGS_KEY = 'bb_bg_pattern_settings';
-  const CUSTOM_IMAGE_KEY = 'bb_bg_pattern_custom_v1';
+  const CUSTOM_IMAGE_KEY = 'bb_bg_pattern_custom_v1'; // Legacy single-image key (auto-migrated)
+  const GALLERY_KEY = 'bb_bg_pattern_gallery_v1';     // Multi-image gallery array
   const LOCAL_CACHE_KEY = 'bb_bg_pattern_cache_v1';
-  const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // Accept up to 10 MB source files; static raster auto-compresses to WebP
-  const MAX_STORED_BYTES = 3 * 1024 * 1024;  // Final stored data URL budget (~3 MB in chrome.storage.local)
+  const LAST_PICK_SESSION_KEY = 'bb_bg_last_pick_id_v1';
+
+  const MAX_IMAGES = 8;
+  const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;  // Accept up to 10 MB source files
+  const MAX_ITEM_BYTES = 1100 * 1024;         // ~1.1 MB target per stored image
+  const MAX_GALLERY_BYTES = 7500 * 1024;      // ~7.5 MB total budget within chrome.storage.local 10 MB cap
   const MAX_WIDTH = 2560;
   const MAX_HEIGHT = 1440;
 
   const FIT_MODES = Object.freeze(['cover', 'right-fill', 'contain-fill', 'tile']);
   const OVERLAY_MODES = Object.freeze(['left-fade', 'uniform', 'none']);
+  const ROTATE_MODES = Object.freeze(['fixed', 'per-load', 'interval']);
+  const ROTATE_INTERVALS = Object.freeze([1, 3, 5, 10, 30]);
 
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
@@ -18,7 +25,11 @@
     overlay: 'left-fade',   // 'left-fade' | 'uniform' | 'none'
     bgOpacity: 100,         // 20..100
     cardOpacity: 78,        // 35..100
-    cardBlur: true          // Frosted glass backdrop-filter on content cards
+    cardBlur: true,         // Frosted glass backdrop-filter on content cards
+    rotateMode: 'fixed',    // 'fixed' | 'per-load' | 'interval'
+    rotateIntervalMin: 5,   // 1 | 3 | 5 | 10 | 30
+    rotateShuffle: true,    // Random order in interval mode
+    activeImageId: ''       // Selected image id in fixed mode
   });
 
   function clampInt(val, min, max, fallback) {
@@ -27,9 +38,12 @@
     return Math.min(max, Math.max(min, Math.round(num)));
   }
 
+  function generateImageId() {
+    return `bg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
   function normalizeSettings(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
-    // Backwards compatibility if older shape had pattern === 'custom'
     const enabled = typeof src.enabled === 'boolean'
       ? src.enabled
       : src.pattern === 'custom';
@@ -41,13 +55,26 @@
     const bgOpacity = clampInt(src.bgOpacity ?? src.opacity, 20, 100, DEFAULT_SETTINGS.bgOpacity);
     const cardOpacity = clampInt(src.cardOpacity, 35, 100, DEFAULT_SETTINGS.cardOpacity);
     const cardBlur = typeof src.cardBlur === 'boolean' ? src.cardBlur : DEFAULT_SETTINGS.cardBlur;
+    const rotateMode = ROTATE_MODES.includes(src.rotateMode) ? src.rotateMode : DEFAULT_SETTINGS.rotateMode;
+    const intervalNum = Number(src.rotateIntervalMin);
+    const rotateIntervalMin = ROTATE_INTERVALS.includes(intervalNum)
+      ? intervalNum
+      : DEFAULT_SETTINGS.rotateIntervalMin;
+    const rotateShuffle = typeof src.rotateShuffle === 'boolean'
+      ? src.rotateShuffle
+      : DEFAULT_SETTINGS.rotateShuffle;
+    const activeImageId = typeof src.activeImageId === 'string' ? src.activeImageId.trim().slice(0, 64) : '';
     return {
       enabled,
       fitMode,
       overlay,
       bgOpacity,
       cardOpacity,
-      cardBlur
+      cardBlur,
+      rotateMode,
+      rotateIntervalMin,
+      rotateShuffle,
+      activeImageId
     };
   }
 
@@ -67,12 +94,15 @@
     if (!/^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml|avif|bmp);base64,[a-z0-9+/=\s]+$/i.test(dataUrl)) {
       return null;
     }
+    const id = typeof raw.id === 'string' && raw.id.trim()
+      ? raw.id.trim().slice(0, 64)
+      : `bg_legacy_${Number(raw.updatedAt) || 0}`;
     const name = typeof raw.name === 'string' && raw.name.trim()
       ? raw.name.trim().slice(0, 120)
       : '自訂背景圖片';
     const size = Number.isFinite(Number(raw.size)) && Number(raw.size) > 0
       ? Math.round(Number(raw.size))
-      : 0;
+      : estimateDataUrlBytes(dataUrl);
     const width = Number.isFinite(Number(raw.width)) && Number(raw.width) > 0
       ? Math.round(Number(raw.width))
       : 0;
@@ -80,6 +110,7 @@
       ? Math.round(Number(raw.height))
       : 0;
     return {
+      id,
       name,
       size,
       type: typeof raw.type === 'string' ? raw.type : '',
@@ -92,6 +123,30 @@
     };
   }
 
+  function normalizeGallery(rawGallery, legacySingle) {
+    const seen = new Set();
+    const list = [];
+    if (Array.isArray(rawGallery)) {
+      for (const item of rawGallery) {
+        if (list.length >= MAX_IMAGES) break;
+        const norm = normalizeCustomImage(item);
+        if (!norm || seen.has(norm.id)) continue;
+        seen.add(norm.id);
+        list.push(norm);
+      }
+    }
+    if (!list.length && legacySingle) {
+      const migrated = normalizeCustomImage(legacySingle);
+      if (migrated) list.push(migrated);
+    }
+    return list;
+  }
+
+  function getGalleryTotalBytes(gallery) {
+    if (!Array.isArray(gallery)) return 0;
+    return gallery.reduce((sum, item) => sum + (Number(item?.size) || 0), 0);
+  }
+
   function formatFileSize(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return '';
     if (bytes < 1024) return `${bytes} B`;
@@ -100,6 +155,7 @@
   }
 
   function estimateDataUrlBytes(dataUrl) {
+    if (typeof dataUrl !== 'string') return 0;
     const idx = dataUrl.indexOf(',');
     if (idx < 0) return dataUrl.length;
     return Math.ceil((dataUrl.length - idx - 1) * 0.75);
@@ -172,7 +228,7 @@
    * Process an uploaded image file:
    * - Validates format & raw size
    * - Extracts left-edge & perimeter average colors for seamless right-fill / contain-fill
-   * - Compresses large static raster images to WebP (<= 2560x1440) while preserving GIF/SVG
+   * - Compresses static raster images to WebP (<= 2560x1440, targeting <= 1.1 MB) while preserving GIF/SVG
    */
   async function processImageFile(file) {
     if (!file) throw new Error('未選擇檔案');
@@ -209,7 +265,7 @@
       const targetW = Math.max(1, Math.round(natW * scale));
       const targetH = Math.max(1, Math.round(natH * scale));
       const needsResize = scale < 1;
-      const needsShrink = estimateDataUrlBytes(rawDataUrl) > 900 * 1024;
+      const needsShrink = estimateDataUrlBytes(rawDataUrl) > 480 * 1024;
 
       if (needsResize || needsShrink) {
         const canvas = document.createElement('canvas');
@@ -221,7 +277,7 @@
           ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(img, 0, 0, targetW, targetH);
 
-          const qualities = [0.88, 0.80, 0.72, 0.62];
+          const qualities = [0.86, 0.78, 0.68, 0.56];
           for (const q of qualities) {
             const candidate = canvas.toDataURL('image/webp', q);
             if (candidate.startsWith('data:image/webp;base64,')) {
@@ -229,7 +285,7 @@
               finalW = targetW;
               finalH = targetH;
               finalType = 'image/webp';
-              if (estimateDataUrlBytes(candidate) <= MAX_STORED_BYTES) break;
+              if (estimateDataUrlBytes(candidate) <= MAX_ITEM_BYTES) break;
             }
           }
         }
@@ -237,11 +293,13 @@
     }
 
     const finalBytes = estimateDataUrlBytes(finalDataUrl);
-    if (finalBytes > MAX_STORED_BYTES) {
-      throw new Error('壓縮後圖片仍超過 3 MB 儲存上限，請改選較小或解析度較低的圖片');
+    const hardCap = isPreservedFormat ? 2500 * 1024 : MAX_ITEM_BYTES * 1.4;
+    if (finalBytes > hardCap) {
+      throw new Error('壓縮後圖片仍過大，請改選解析度或體積較小的圖片');
     }
 
     const record = normalizeCustomImage({
+      id: generateImageId(),
       name: file.name,
       size: finalBytes,
       type: finalType,
@@ -258,18 +316,48 @@
     return record;
   }
 
+  /**
+   * Pick the next image from a gallery, avoiding immediate repeats when > 1 images exist.
+   */
+  function pickRandomImage(gallery, avoidId) {
+    if (!Array.isArray(gallery) || !gallery.length) return null;
+    if (gallery.length === 1) return gallery[0];
+    const pool = avoidId ? gallery.filter((img) => img.id !== avoidId) : gallery;
+    const candidates = pool.length ? pool : gallery;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  function pickNextImage(gallery, currentId, shuffle) {
+    if (!Array.isArray(gallery) || !gallery.length) return null;
+    if (gallery.length === 1) return gallery[0];
+    if (shuffle) return pickRandomImage(gallery, currentId);
+    const idx = gallery.findIndex((img) => img.id === currentId);
+    const nextIdx = idx >= 0 ? (idx + 1) % gallery.length : 0;
+    return gallery[nextIdx];
+  }
+
   root.BahaBgPatternCore = Object.freeze({
     SETTINGS_KEY,
     CUSTOM_IMAGE_KEY,
+    GALLERY_KEY,
     LOCAL_CACHE_KEY,
+    LAST_PICK_SESSION_KEY,
+    MAX_IMAGES,
     MAX_UPLOAD_BYTES,
-    MAX_STORED_BYTES,
+    MAX_ITEM_BYTES,
+    MAX_GALLERY_BYTES,
     FIT_MODES,
     OVERLAY_MODES,
+    ROTATE_MODES,
+    ROTATE_INTERVALS,
     DEFAULT_SETTINGS,
     normalizeSettings,
     normalizeCustomImage,
+    normalizeGallery,
+    getGalleryTotalBytes,
     formatFileSize,
-    processImageFile
+    processImageFile,
+    pickRandomImage,
+    pickNextImage
   });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

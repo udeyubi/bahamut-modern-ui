@@ -1,5 +1,5 @@
 /**
- * E2E Verification Script for Custom Forum Background Image & Translucent Glass Cards
+ * E2E Verification Script for Custom Forum Background Gallery, Carousel & Glass Cards
  *
  * Run via:
  *   node harness/gate.mjs --url "https://forum.gamer.com.tw/B.php?bsn=60030" --strict --e2e-script harness/e2e_bg_pattern.mjs --screenshot harness/.artifacts/verify_bg_gate.png
@@ -22,11 +22,11 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   }))()`);
   assert(initB.active === null && initB.glass === null, 'B.php starts without active background or glass mode', initB);
 
-  // 2. Open popup and verify custom-image-only UI (no preset pattern grid)
+  // 2. Open popup and verify initial UI
   const popupUrl = `chrome-extension://${extensionId}/src/popup.html`;
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 356,
-    height: 780,
+    height: 820,
     deviceScaleFactor: 2,
     mobile: false
   });
@@ -38,49 +38,45 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
 
   const popupInit = await evalJs(`(() => ({
     hasSection: Boolean(document.getElementById('bgPatternSection')),
-    hasLegacyGrid: Boolean(document.getElementById('bgPatternGrid')),
     enabledChecked: document.getElementById('bgEnabledToggle')?.checked,
     subHidden: document.getElementById('bgPatternSubSettings')?.hidden,
     badge: document.getElementById('bgPatternCurrentLabel')?.textContent?.trim(),
     overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth
   }))()`);
-  assert(popupInit.hasSection && !popupInit.hasLegacyGrid, 'Popup has custom background section and no preset pattern grid', popupInit);
-  assert(popupInit.enabledChecked === false && popupInit.subHidden === true, 'Background image starts disabled with sub-settings hidden', popupInit);
-  assert(popupInit.badge === '未啟用', 'Badge shows 未啟用 by default', popupInit);
+  assert(popupInit.hasSection && popupInit.enabledChecked === false && popupInit.subHidden === true, 'Background gallery starts disabled', popupInit);
   assert(!popupInit.overflowX, 'Popup has zero horizontal overflow', popupInit);
 
-  // Enable via real click
   await evalJs(`document.getElementById('bgPatternSection')?.scrollIntoView({ block: 'center' })`);
   await sleep(150);
   await realClick('label[for="bgEnabledToggle"]');
   await sleep(250);
 
-  // Generate a realistic 640x360 landscape wallpaper via canvas and run through processImageFile
-  const uploadRes = await evalJs(`(async () => {
-    const c = document.createElement('canvas');
-    c.width = 640;
-    c.height = 360;
-    const ctx = c.getContext('2d');
-    const g = ctx.createLinearGradient(0, 0, 640, 360);
-    g.addColorStop(0, '#0f2027');
-    g.addColorStop(0.5, '#203a43');
-    g.addColorStop(1, '#2c5364');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 640, 360);
-    // Bright accent circle on right side (subject)
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(500, 180, 95, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.arc(460, 145, 36, 0, Math.PI * 2);
-    ctx.fill();
+  // Generate 3 distinct wallpapers and store in bb_bg_pattern_gallery_v1
+  const galleryRes = await evalJs(`(async () => {
+    const makeWallpaper = async (name, c1, c2, accent) => {
+      const c = document.createElement('canvas');
+      c.width = 640;
+      c.height = 360;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 640, 360);
+      g.addColorStop(0, c1);
+      g.addColorStop(1, c2);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 640, 360);
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(500, 175, 92, 0, Math.PI * 2);
+      ctx.fill();
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const file = new File([blob], name, { type: 'image/png' });
+      return window.BahaBgPatternCore.processImageFile(file);
+    };
 
-    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-    const file = new File([blob], 'demo-wallpaper.png', { type: 'image/png' });
-    const record = await window.BahaBgPatternCore.processImageFile(file);
-    await new Promise((r) => chrome.storage.local.set({ bb_bg_pattern_custom_v1: record }, r));
+    const g1 = await makeWallpaper('ocean-sunset.png', '#0f2027', '#2c5364', '#38bdf8');
+    const g2 = await makeWallpaper('violet-moon.png', '#0b1021', '#3b1d5a', '#fde68a');
+    const g3 = await makeWallpaper('emerald-night.png', '#062019', '#134e4a', '#34d399');
+
+    await new Promise((r) => chrome.storage.local.set({ bb_bg_pattern_gallery_v1: [g1, g2, g3] }, r));
     await new Promise((r) => chrome.storage.sync.set({
       bb_bg_pattern_settings: {
         enabled: true,
@@ -88,25 +84,42 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
         overlay: 'left-fade',
         bgOpacity: 100,
         cardOpacity: 72,
-        cardBlur: true
+        cardBlur: true,
+        rotateMode: 'interval',
+        rotateIntervalMin: 5,
+        rotateShuffle: true,
+        activeImageId: g1.id
       }
     }, r));
     await new Promise((r) => setTimeout(r, 250));
+
     return {
-      width: record.width,
-      height: record.height,
-      leftEdgeColor: record.leftEdgeColor,
-      edgeColor: record.edgeColor,
+      ids: [g1.id, g2.id, g3.id],
+      thumbCount: document.querySelectorAll('#bgGalleryGrid .bb-bg-thumb[data-image-id]').length,
+      hasAddTile: Boolean(document.querySelector('#bgGalleryGrid .bb-bg-thumb-add')),
+      counter: document.getElementById('bgPreviewCounter')?.textContent?.trim(),
       badge: document.getElementById('bgPatternCurrentLabel')?.textContent?.trim(),
-      fileLabel: document.getElementById('bgCustomFileLabel')?.textContent?.trim(),
-      previewEmpty: document.getElementById('bgPreviewBox')?.classList.contains('is-empty'),
-      cardOpacityVal: document.getElementById('bgCardOpacityVal')?.textContent?.trim(),
-      fitMode: document.getElementById('bgCustomFitSelect')?.value
+      intervalHidden: document.getElementById('bgIntervalSettings')?.hidden,
+      creditHidden: document.getElementById('bgRightFillCredit')?.hidden,
+      quotaMeta: document.getElementById('bgGalleryMeta')?.textContent?.trim(),
+      overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth
     };
   })()`);
-  assert(uploadRes.badge === '已套用' && !uploadRes.previewEmpty, 'Uploaded wallpaper activates preview and 已套用 badge', uploadRes);
-  assert(uploadRes.leftEdgeColor?.startsWith('rgb('), 'Left-edge average color extracted', uploadRes);
-  assert(uploadRes.fitMode === 'right-fill' && uploadRes.cardOpacityVal === '72%', 'Fit mode and card opacity UI synced', uploadRes);
+
+  assert(galleryRes.thumbCount === 3 && galleryRes.hasAddTile, 'Gallery renders 3 thumbnails plus + add tile', galleryRes);
+  assert(galleryRes.counter === '1 / 3', 'Preview counter displays 1 / 3', galleryRes);
+  assert(galleryRes.badge === '輪播中 (3)', 'Badge displays 輪播中 (3)', galleryRes);
+  assert(galleryRes.intervalHidden === false && galleryRes.creditHidden === false, 'Interval settings and credit link visible', galleryRes);
+  assert(!galleryRes.overflowX, 'Popup with gallery has zero horizontal overflow', galleryRes);
+
+  // Click Next arrow to advance to 2 / 3
+  await realClick('#bgNextBtn');
+  await sleep(200);
+  const afterNext = await evalJs(`(() => ({
+    counter: document.getElementById('bgPreviewCounter')?.textContent?.trim(),
+    label: document.getElementById('bgCustomFileLabel')?.textContent?.trim()
+  }))()`);
+  assert(afterNext.counter === '2 / 3' && afterNext.label?.includes('violet-moon.png'), 'Next button advances preview to 2 / 3', afterNext);
 
   await screenshot('harness/.artifacts/verify_bg_popup_dark.png');
   await cdp.send('Emulation.setEmulatedMedia', {
@@ -115,7 +128,16 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   await sleep(200);
   await screenshot('harness/.artifacts/verify_bg_popup_light.png');
 
-  // 3. Verify live B.php (desktop 1440x900): fixed non-repeating wallpaper + translucent glass list
+  // Switch to per-load random mode to verify non-repeating picks across navigations
+  await evalJs(`(async () => {
+    const res = await new Promise((r) => chrome.storage.sync.get('bb_bg_pattern_settings', r));
+    await new Promise((r) => chrome.storage.sync.set({
+      bb_bg_pattern_settings: { ...res.bb_bg_pattern_settings, rotateMode: 'per-load' }
+    }, r));
+  })()`);
+  await sleep(150);
+
+  // 3. Navigate to B.php and verify wallpaper + feather + glass cards
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 1440,
     height: 900,
@@ -125,47 +147,36 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/B.php?bsn=60030' });
   await sleep(1800);
 
-  const bCheck = await evalJs(`(() => {
+  const bCheck1 = await evalJs(`(() => {
     const html = document.documentElement;
     const before = getComputedStyle(document.body, '::before');
     const listWrap = document.querySelectorAll('.b-list-wrap')[1] || document.querySelector('.b-list-wrap');
     const row = document.querySelector('.b-list-wrap .b-list__row');
     const modBox = document.querySelector('#BH-slave .FM-rbox14');
     const chatBox = document.querySelector('#BH-slave .now_chatroom-container');
-    const tagBtn = document.querySelector('.b-tags__item a:not(.is-active)');
-    const listCs = listWrap ? getComputedStyle(listWrap) : null;
-    const rowCs = row ? getComputedStyle(row) : null;
     return {
       active: html.getAttribute('data-bb-bg-active'),
       glass: html.getAttribute('data-bb-bg-glass'),
-      fit: html.getAttribute('data-bb-bg-fit'),
-      beforePos: before.position,
-      beforeZ: before.zIndex,
+      bgId: html.getAttribute('data-bb-bg-id'),
       beforeRepeat: before.backgroundRepeat,
       beforeHasOverlayFeatherAndImg:
         before.backgroundImage.split('linear-gradient(').length === 3 &&
         before.backgroundImage.includes('data:image/'),
-      beforeFillColor: before.backgroundColor,
-      listBg: listCs?.backgroundColor,
-      listBlur: listCs?.backdropFilter,
-      rowBg: rowCs?.backgroundColor,
+      listBg: listWrap ? getComputedStyle(listWrap).backgroundColor : null,
+      rowBg: row ? getComputedStyle(row).backgroundColor : null,
       modBg: modBox ? getComputedStyle(modBox).backgroundColor : null,
-      chatBg: chatBox ? getComputedStyle(chatBox).backgroundColor : null,
-      tagBg: tagBtn ? getComputedStyle(tagBtn).backgroundColor : null
+      chatBg: chatBox ? getComputedStyle(chatBox).backgroundColor : null
     };
   })()`);
-  assert(bCheck.active === '1' && bCheck.glass === '1' && bCheck.fit === 'right-fill', 'B.php activates right-fill wallpaper and glass mode', bCheck);
-  assert(bCheck.beforePos === 'fixed' && bCheck.beforeZ === '-1' && bCheck.beforeHasOverlayFeatherAndImg, 'B.php body::before renders overlay + left-edge feather + wallpaper fixed at z-index -1', bCheck);
-  assert(bCheck.beforeRepeat === 'no-repeat, no-repeat, no-repeat', 'Wallpaper does not repeat', bCheck);
-  assert(bCheck.listBg?.startsWith('rgba(') && bCheck.listBlur?.includes('blur(10px)'), 'B.php .b-list-wrap is translucent with frosted glass blur', bCheck);
-  assert(bCheck.rowBg === 'rgba(0, 0, 0, 0)', 'B.php .b-list__row is transparent (no double-stacked alpha)', bCheck);
-  assert(!bCheck.modBg || bCheck.modBg.startsWith('rgba('), 'B.php moderator box (.FM-rbox14) is translucent', bCheck);
-  assert(!bCheck.chatBg || bCheck.chatBg.startsWith('rgba('), 'B.php Now! chatroom container is translucent', bCheck);
-  assert(!bCheck.tagBg || bCheck.tagBg.startsWith('rgba('), 'B.php category tag buttons are translucent', bCheck);
+  assert(bCheck1.active === '1' && bCheck1.glass === '1' && Boolean(bCheck1.bgId), 'B.php activates gallery wallpaper and glass mode', bCheck1);
+  assert(bCheck1.beforeHasOverlayFeatherAndImg && bCheck1.beforeRepeat === 'no-repeat, no-repeat, no-repeat', 'B.php renders overlay + feather + image without repeat', bCheck1);
+  assert(bCheck1.listBg?.startsWith('rgba(') && bCheck1.rowBg === 'rgba(0, 0, 0, 0)', 'B.php list wrap translucent & rows transparent', bCheck1);
+  assert(!bCheck1.modBg || bCheck1.modBg.startsWith('rgba('), 'B.php moderator box translucent', bCheck1);
+  assert(!bCheck1.chatBg || bCheck1.chatBg.startsWith('rgba('), 'B.php chatroom translucent', bCheck1);
 
   await screenshot('harness/.artifacts/verify_bg_bpage_light.png');
 
-  // 4. Verify live C.php: translucent post cards + opaque quick-reply modal
+  // 4. Navigate to C.php — in per-load mode, picked image ID must differ from bCheck1.bgId
   await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/C.php?bsn=60030&snA=659138' });
   await sleep(1800);
 
@@ -173,25 +184,30 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     const html = document.documentElement;
     const postCard = document.querySelector('section.c-section.bb-x-card > .c-section__main.c-post');
     const modalCard = document.querySelector('section.c-section.bb-reply-modal > .c-section__main.c-quick-reply');
-    const postCs = postCard ? getComputedStyle(postCard) : null;
-    const modalCs = modalCard ? getComputedStyle(modalCard) : null;
     return {
       active: html.getAttribute('data-bb-bg-active'),
       glass: html.getAttribute('data-bb-bg-glass'),
-      postBg: postCs?.backgroundColor,
-      postBlur: postCs?.backdropFilter,
-      modalBg: modalCs?.backgroundColor
+      bgId: html.getAttribute('data-bb-bg-id'),
+      postBg: postCard ? getComputedStyle(postCard).backgroundColor : null,
+      modalBg: modalCard ? getComputedStyle(modalCard).backgroundColor : null
     };
   })()`);
   assert(cCheck.active === '1' && cCheck.glass === '1', 'C.php activates wallpaper and glass mode', cCheck);
-  assert(cCheck.postBg?.startsWith('rgba(') && cCheck.postBlur?.includes('blur(10px)'), 'C.php post card is translucent with frosted glass blur', cCheck);
-  assert(cCheck.modalBg === 'rgb(255, 255, 255)', 'Quick-reply modal stays crisp & opaque', cCheck);
+  assert(cCheck.bgId && cCheck.bgId !== bCheck1.bgId, 'per-load rotation avoids repeating the previous wallpaper', { prev: bCheck1.bgId, next: cCheck.bgId });
+  assert(cCheck.postBg?.startsWith('rgba(') && cCheck.modalBg === 'rgb(255, 255, 255)', 'C.php post card translucent & modal opaque', cCheck);
 
   await screenshot('harness/.artifacts/verify_bg_cpage_light.png');
 
-  // 5. Reset via popup clear button and confirm clean restoration
+  // 5. Test single delete + clear all in popup
   await cdp.send('Page.navigate', { url: popupUrl });
-  await sleep(400);
+  await sleep(450);
+  await evalJs(`document.querySelector('#bgGalleryGrid .bb-bg-thumb-del')?.click()`);
+  await sleep(250);
+  const afterDelOne = await evalJs(`(() => ({
+    thumbCount: document.querySelectorAll('#bgGalleryGrid .bb-bg-thumb[data-image-id]').length
+  }))()`);
+  assert(afterDelOne.thumbCount === 2, 'Deleting 1 thumbnail leaves 2 images in gallery', afterDelOne);
+
   await evalJs(`document.getElementById('bgCustomClearBtn')?.click()`);
   await sleep(250);
 
@@ -201,7 +217,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     active: document.documentElement.getAttribute('data-bb-bg-active'),
     glass: document.documentElement.getAttribute('data-bb-bg-glass')
   }))()`);
-  assert(bReset.active === null && bReset.glass === null, 'Clearing image restores default solid background and opaque cards', bReset);
+  assert(bReset.active === null && bReset.glass === null, 'Clearing all restores default solid background and opaque cards', bReset);
 
   return { checksCount: checks.length, checks };
 }

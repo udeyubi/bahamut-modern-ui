@@ -175,21 +175,29 @@
 
           <div class="bb-blk-sub" id="bgPatternSubSettings" hidden>
             <div class="bb-bg-custom-block">
-              <button type="button" class="bb-bg-preview-box is-empty" id="bgPreviewBox" title="點擊選擇背景圖片">
-                <span class="bb-bg-preview-img" id="bgPreviewImg"></span>
-                <span class="bb-bg-preview-placeholder" id="bgPreviewPlaceholder">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
-                    <circle cx="8.5" cy="9.5" r="1.5"></circle>
-                    <path d="M21 15l-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18" stroke-linecap="round" stroke-linejoin="round"></path>
-                  </svg>
-                  <span>點擊上傳背景圖片</span>
-                </span>
-              </button>
+              <div class="bb-bg-preview-wrap">
+                <button type="button" class="bb-bg-preview-box is-empty" id="bgPreviewBox" title="點擊新增背景圖片">
+                  <span class="bb-bg-preview-img" id="bgPreviewImg"></span>
+                  <span class="bb-bg-preview-placeholder" id="bgPreviewPlaceholder">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+                      <circle cx="8.5" cy="9.5" r="1.5"></circle>
+                      <path d="M21 15l-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                    <span>點擊上傳背景圖片（可多選）</span>
+                  </span>
+                </button>
+                <button type="button" class="bb-bg-nav-btn is-prev" id="bgPrevBtn" title="上一張" aria-label="上一張" hidden>‹</button>
+                <button type="button" class="bb-bg-nav-btn is-next" id="bgNextBtn" title="下一張" aria-label="下一張" hidden>›</button>
+                <span class="bb-bg-preview-counter" id="bgPreviewCounter" hidden>1 / 1</span>
+              </div>
+
+              <div class="bb-bg-gallery-grid" id="bgGalleryGrid" hidden></div>
 
               <div class="bb-sound-file-head">
                 <div class="bb-row-text">
                   <div class="bb-sound-current" id="bgCustomFileLabel" title="尚未選擇圖片">尚未選擇圖片</div>
+                  <div class="bb-bg-quota-meta" id="bgGalleryMeta">0 / 8 張</div>
                 </div>
               </div>
               <div class="bb-sound-file-actions">
@@ -198,12 +206,50 @@
                   id="bgCustomFileInput"
                   class="bb-sr-only"
                   accept="image/*"
+                  multiple
                 />
-                <button type="button" class="bb-btn-secondary" id="bgCustomChooseBtn">選擇圖片</button>
-                <button type="button" class="bb-btn-secondary" id="bgCustomClearBtn" disabled>清除圖片</button>
+                <button type="button" class="bb-btn-secondary" id="bgCustomChooseBtn">新增圖片</button>
+                <button type="button" class="bb-btn-secondary" id="bgCustomClearBtn" disabled>全部清除</button>
               </div>
-              <div class="bb-sound-hint">支援 PNG / JPG / WebP / GIF / SVG（上傳上限 10 MB，靜態大圖自動壓縮為 WebP）</div>
+              <div class="bb-sound-hint">支援 PNG / JPG / WebP / GIF / SVG（可多選，上限 8 張，靜態大圖自動壓縮為 WebP）</div>
               <div class="bb-sound-status" id="bgCustomStatus" role="status" aria-live="polite"></div>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="bgRotateModeSelect">
+                <div class="bb-row-title">輪播方式</div>
+              </label>
+              <select class="bb-select" id="bgRotateModeSelect">
+                <option value="fixed" selected>固定目前這張</option>
+                <option value="per-load">每次進頁隨機</option>
+                <option value="interval">定時自動輪播</option>
+              </select>
+            </div>
+
+            <div class="bb-bg-interval-sub" id="bgIntervalSettings" hidden>
+              <div class="bb-row bb-row-select">
+                <label class="bb-row-text" for="bgRotateIntervalSelect">
+                  <div class="bb-row-title">切換間隔</div>
+                </label>
+                <select class="bb-select" id="bgRotateIntervalSelect">
+                  <option value="1">1 分鐘</option>
+                  <option value="3">3 分鐘</option>
+                  <option value="5" selected>5 分鐘</option>
+                  <option value="10">10 分鐘</option>
+                  <option value="30">30 分鐘</option>
+                </select>
+              </div>
+
+              <label class="bb-row bb-row-compact" for="bgRotateShuffleToggle">
+                <div class="bb-row-text">
+                  <div class="bb-row-title">隨機順序</div>
+                  <div class="bb-row-desc">關閉則依圖庫順序輪流切換</div>
+                </div>
+                <span class="bb-switch">
+                  <input type="checkbox" id="bgRotateShuffleToggle" checked />
+                  <span class="bb-switch-track"></span>
+                </span>
+              </label>
             </div>
 
             <div class="bb-row bb-row-select">

@@ -37,6 +37,17 @@ html[data-theme="dark"][data-bb-bg-active="1"] body::before {
   background-image: var(--bb-bg-overlay-dark, none), var(--bb-bg-feather-layer, none), var(--bb-bg-image, none);
 }
 
+/* Transient crossfade layer during wallpaper rotation (0 CLS, z-index -1) */
+.bb-bg-xfade-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  will-change: opacity;
+}
+
 /* =========================================================
  * Layer 2: Translucent Cards & Optional Frosted Glass
  * Activated whenever background is active and cardOpacity < 100%.
