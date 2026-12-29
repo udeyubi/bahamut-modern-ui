@@ -210,7 +210,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
         slideCs.backgroundImage.includes('data:image/')
       ),
       scales: [s0, s1, s2],
-      monotonicZoom: s0 >= 1 && s1 > s0 && s2 > s1,
+      monotonicZoom: s0 >= 1 && s1 > s0 && s2 > s1 && (s2 - s0) >= 0.006,
       listBg: listWrap ? getComputedStyle(listWrap).backgroundColor : null,
       rowBg: row ? getComputedStyle(row).backgroundColor : null,
       modBg: modBox ? getComputedStyle(modBox).backgroundColor : null,
