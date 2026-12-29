@@ -130,6 +130,9 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     const before = getComputedStyle(document.body, '::before');
     const listWrap = document.querySelectorAll('.b-list-wrap')[1] || document.querySelector('.b-list-wrap');
     const row = document.querySelector('.b-list-wrap .b-list__row');
+    const modBox = document.querySelector('#BH-slave .FM-rbox14');
+    const chatBox = document.querySelector('#BH-slave .now_chatroom-container');
+    const tagBtn = document.querySelector('.b-tags__item a:not(.is-active)');
     const listCs = listWrap ? getComputedStyle(listWrap) : null;
     const rowCs = row ? getComputedStyle(row) : null;
     return {
@@ -139,18 +142,26 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
       beforePos: before.position,
       beforeZ: before.zIndex,
       beforeRepeat: before.backgroundRepeat,
-      beforeHasGradientAndImg: before.backgroundImage.includes('linear-gradient') && before.backgroundImage.includes('data:image/'),
+      beforeHasOverlayFeatherAndImg:
+        before.backgroundImage.split('linear-gradient(').length === 3 &&
+        before.backgroundImage.includes('data:image/'),
       beforeFillColor: before.backgroundColor,
       listBg: listCs?.backgroundColor,
       listBlur: listCs?.backdropFilter,
-      rowBg: rowCs?.backgroundColor
+      rowBg: rowCs?.backgroundColor,
+      modBg: modBox ? getComputedStyle(modBox).backgroundColor : null,
+      chatBg: chatBox ? getComputedStyle(chatBox).backgroundColor : null,
+      tagBg: tagBtn ? getComputedStyle(tagBtn).backgroundColor : null
     };
   })()`);
   assert(bCheck.active === '1' && bCheck.glass === '1' && bCheck.fit === 'right-fill', 'B.php activates right-fill wallpaper and glass mode', bCheck);
-  assert(bCheck.beforePos === 'fixed' && bCheck.beforeZ === '-1' && bCheck.beforeHasGradientAndImg, 'B.php body::before renders overlay + wallpaper fixed at z-index -1', bCheck);
-  assert(bCheck.beforeRepeat === 'no-repeat, no-repeat', 'Wallpaper does not repeat', bCheck);
+  assert(bCheck.beforePos === 'fixed' && bCheck.beforeZ === '-1' && bCheck.beforeHasOverlayFeatherAndImg, 'B.php body::before renders overlay + left-edge feather + wallpaper fixed at z-index -1', bCheck);
+  assert(bCheck.beforeRepeat === 'no-repeat, no-repeat, no-repeat', 'Wallpaper does not repeat', bCheck);
   assert(bCheck.listBg?.startsWith('rgba(') && bCheck.listBlur?.includes('blur(10px)'), 'B.php .b-list-wrap is translucent with frosted glass blur', bCheck);
   assert(bCheck.rowBg === 'rgba(0, 0, 0, 0)', 'B.php .b-list__row is transparent (no double-stacked alpha)', bCheck);
+  assert(!bCheck.modBg || bCheck.modBg.startsWith('rgba('), 'B.php moderator box (.FM-rbox14) is translucent', bCheck);
+  assert(!bCheck.chatBg || bCheck.chatBg.startsWith('rgba('), 'B.php Now! chatroom container is translucent', bCheck);
+  assert(!bCheck.tagBg || bCheck.tagBg.startsWith('rgba('), 'B.php category tag buttons are translucent', bCheck);
 
   await screenshot('harness/.artifacts/verify_bg_bpage_light.png');
 

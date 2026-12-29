@@ -273,23 +273,34 @@ function updateBgPreviewBox() {
   if (!bgPreviewBox || !bgPreviewImg) return;
   if (bgCustomImageSnapshot?.dataUrl) {
     bgPreviewBox.classList.remove('is-empty');
-    bgPreviewImg.style.backgroundImage = `url("${bgCustomImageSnapshot.dataUrl}")`;
     if (bgSettings.fitMode === 'right-fill') {
-      bgPreviewImg.style.backgroundSize = 'auto 100%';
-      bgPreviewImg.style.backgroundRepeat = 'no-repeat';
-      bgPreviewImg.style.backgroundPosition = 'right center';
-      bgPreviewImg.style.backgroundColor = bgCustomImageSnapshot.leftEdgeColor || 'transparent';
+      const ar = (bgCustomImageSnapshot.width > 0 && bgCustomImageSnapshot.height > 0)
+        ? (bgCustomImageSnapshot.width / bgCustomImageSnapshot.height)
+        : 1.7778;
+      const fillRgb = bgCustomImageSnapshot.leftEdgeColor || 'rgb(17, 17, 17)';
+      const rgbInner = fillRgb.replace(/^rgb\(|\)$/g, '').trim();
+      const imgW = Math.round(92 * ar);
+      const feather = Math.min(48, Math.round(imgW * 0.3));
+      const featherGrad = `linear-gradient(to left, rgba(${rgbInner}, 0) 0, rgba(${rgbInner}, 0) ${Math.max(0, imgW - feather)}px, rgba(${rgbInner}, 0.35) ${Math.max(0, imgW - Math.round(feather * 0.55))}px, rgba(${rgbInner}, 0.8) ${Math.max(0, imgW - Math.round(feather * 0.2))}px, rgba(${rgbInner}, 1) ${imgW + 1}px, rgba(${rgbInner}, 1) 100%)`;
+      bgPreviewImg.style.backgroundImage = `${featherGrad}, url("${bgCustomImageSnapshot.dataUrl}")`;
+      bgPreviewImg.style.backgroundSize = '100% 100%, auto 100%';
+      bgPreviewImg.style.backgroundRepeat = 'no-repeat, no-repeat';
+      bgPreviewImg.style.backgroundPosition = '0 0, right center';
+      bgPreviewImg.style.backgroundColor = fillRgb;
     } else if (bgSettings.fitMode === 'contain-fill') {
+      bgPreviewImg.style.backgroundImage = `url("${bgCustomImageSnapshot.dataUrl}")`;
       bgPreviewImg.style.backgroundSize = 'contain';
       bgPreviewImg.style.backgroundRepeat = 'no-repeat';
       bgPreviewImg.style.backgroundPosition = 'center center';
       bgPreviewImg.style.backgroundColor = bgCustomImageSnapshot.edgeColor || 'transparent';
     } else if (bgSettings.fitMode === 'tile') {
+      bgPreviewImg.style.backgroundImage = `url("${bgCustomImageSnapshot.dataUrl}")`;
       bgPreviewImg.style.backgroundSize = '48px auto';
       bgPreviewImg.style.backgroundRepeat = 'repeat';
       bgPreviewImg.style.backgroundPosition = '0 0';
       bgPreviewImg.style.backgroundColor = 'transparent';
     } else {
+      bgPreviewImg.style.backgroundImage = `url("${bgCustomImageSnapshot.dataUrl}")`;
       bgPreviewImg.style.backgroundSize = 'cover';
       bgPreviewImg.style.backgroundRepeat = 'no-repeat';
       bgPreviewImg.style.backgroundPosition = 'center center';

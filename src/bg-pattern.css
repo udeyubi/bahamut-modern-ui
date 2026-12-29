@@ -25,16 +25,16 @@ html[data-bb-bg-active="1"] body::before {
   z-index: -1;
   pointer-events: none;
   background-color: var(--bb-bg-fill-color, transparent);
-  background-image: var(--bb-bg-overlay-light, none), var(--bb-bg-image, none);
-  background-size: 100% 100%, var(--bb-bg-size, cover);
-  background-repeat: no-repeat, var(--bb-bg-repeat, no-repeat);
-  background-position: 0 0, var(--bb-bg-position, center center);
+  background-image: var(--bb-bg-overlay-light, none), var(--bb-bg-feather-layer, none), var(--bb-bg-image, none);
+  background-size: 100% 100%, 100% 100%, var(--bb-bg-size, cover);
+  background-repeat: no-repeat, no-repeat, var(--bb-bg-repeat, no-repeat);
+  background-position: 0 0, 0 0, var(--bb-bg-position, center center);
   opacity: var(--bb-bg-opacity, 1);
   will-change: opacity;
 }
 
 html[data-theme="dark"][data-bb-bg-active="1"] body::before {
-  background-image: var(--bb-bg-overlay-dark, none), var(--bb-bg-image, none);
+  background-image: var(--bb-bg-overlay-dark, none), var(--bb-bg-feather-layer, none), var(--bb-bg-image, none);
 }
 
 /* =========================================================
@@ -43,7 +43,7 @@ html[data-theme="dark"][data-bb-bg-active="1"] body::before {
  * Modals, drawers, popovers, and option menus stay crisp & opaque.
  * ========================================================= */
 
-/* --- B.php: Thread List & Activity Wraps --- */
+/* --- B.php: Thread List, Tags, Pager & Activity Wraps --- */
 html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap {
   background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78)) !important;
   backdrop-filter: var(--bb-card-blur, none);
@@ -58,6 +58,7 @@ html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wra
 
 /* Make individual rows inside .b-list-wrap transparent so alpha doesn't double-stack */
 html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap tr.b-list__row,
 html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row--sticky,
 html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__row:nth-child(2n + 1) {
   background-color: transparent !important;
@@ -77,6 +78,23 @@ html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__head {
 
 html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-list-wrap .b-list__head {
   background-color: rgba(24, 44, 48, 0.78) !important;
+}
+
+/* Sub-board category pills & pagination buttons on B.php */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-tags__item a:not(.is-active),
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-pager .prev,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-pager .next,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .BH-pagebtnA a:not(.pagenow) {
+  background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78)) !important;
+  backdrop-filter: var(--bb-card-blur, none);
+  -webkit-backdrop-filter: var(--bb-card-blur, none);
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-tags__item a:not(.is-active),
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-pager .prev,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .b-pager .next,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .BH-pagebtnA a:not(.pagenow) {
+  background-color: rgba(28, 28, 31, var(--bb-card-alpha, 0.78)) !important;
 }
 
 /* --- C.php / Co.php: Post Cards, Comments & Popular --- */
@@ -129,13 +147,66 @@ html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section.bb-x-card:fo
   z-index: 5;
 }
 
-/* --- Shared Right Sidebar (#BH-slave .BH-rbox) --- */
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .BH-rbox {
+/* --- Shared Right Sidebar (#BH-slave: Moderators, Creators, Now! Chatroom, QA Box) --- */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .BH-rbox,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .FM-rbox14,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container {
   background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78)) !important;
   backdrop-filter: var(--bb-card-blur, none);
   -webkit-backdrop-filter: var(--bb-card-blur, none);
 }
 
-html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .BH-rbox {
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .BH-rbox,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .FM-rbox14,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container {
   background-color: rgba(24, 24, 27, var(--bb-card-alpha, 0.78)) !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .as-mes-header.bh-b-title {
+  background-color: rgba(17, 126, 150, 0.84) !important;
+  backdrop-filter: var(--bb-card-blur, none);
+  -webkit-backdrop-filter: var(--bb-card-blur, none);
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .as-mes-header.bh-b-title {
+  background-color: rgba(24, 44, 48, 0.78) !important;
+}
+
+/* Now! chatroom internal sub-blocks: remove opaque dark layers so glass shows cleanly */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .chatroom {
+  background-color: transparent !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .roomtitle {
+  background-color: rgba(17, 126, 150, 0.82) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .roomtitle {
+  background-color: rgba(21, 40, 45, 0.76) !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .appdl-ad {
+  background-color: rgba(17, 126, 150, 0.14) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .appdl-ad {
+  background-color: rgba(13, 55, 59, 0.65) !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .chatroom-ad {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .chatroom-ad {
+  background-color: rgba(45, 45, 48, 0.58) !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .message,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .linkview {
+  background-color: rgba(255, 255, 255, 0.72) !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .message,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] #BH-slave .now_chatroom-container .linkview {
+  background-color: rgba(48, 48, 52, 0.72) !important;
 }

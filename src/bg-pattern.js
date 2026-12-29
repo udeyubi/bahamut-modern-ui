@@ -33,6 +33,8 @@
       '--bb-bg-image',
       '--bb-bg-overlay-light',
       '--bb-bg-overlay-dark',
+      '--bb-bg-feather-layer',
+      '--bb-bg-ar',
       '--bb-bg-size',
       '--bb-bg-repeat',
       '--bb-bg-position',
@@ -65,22 +67,38 @@
     html.style.setProperty('--bb-bg-opacity', String(norm.bgOpacity / 100));
 
     if (norm.fitMode === 'right-fill') {
+      const ar = (img.width > 0 && img.height > 0) ? (img.width / img.height) : 1.7778;
+      const fillRgb = img.leftEdgeColor || 'rgb(17, 17, 17)';
+      const rgbInner = fillRgb.replace(/^rgb\(|\)$/g, '').trim();
+      const arStr = ar.toFixed(4);
+      const featherArStr = (ar * 0.3).toFixed(4);
+      const imgW = `(100vh * ${arStr})`;
+      const feather = `min(240px, 100vh * ${featherArStr})`;
+      const featherGrad = `linear-gradient(to left, rgba(${rgbInner}, 0) 0, rgba(${rgbInner}, 0) calc(${imgW} - ${feather}), rgba(${rgbInner}, 0.30) calc(${imgW} - ${feather} * 0.58), rgba(${rgbInner}, 0.75) calc(${imgW} - ${feather} * 0.22), rgba(${rgbInner}, 1) calc(${imgW} + 2px), rgba(${rgbInner}, 1) 100%)`;
+      html.style.setProperty('--bb-bg-ar', arStr);
+      html.style.setProperty('--bb-bg-feather-layer', featherGrad);
       html.style.setProperty('--bb-bg-size', 'auto 100%');
       html.style.setProperty('--bb-bg-repeat', 'no-repeat');
       html.style.setProperty('--bb-bg-position', 'right center');
-      html.style.setProperty('--bb-bg-fill-color', img.leftEdgeColor || 'transparent');
+      html.style.setProperty('--bb-bg-fill-color', fillRgb);
     } else if (norm.fitMode === 'contain-fill') {
+      html.style.removeProperty('--bb-bg-ar');
+      html.style.setProperty('--bb-bg-feather-layer', 'none');
       html.style.setProperty('--bb-bg-size', 'contain');
       html.style.setProperty('--bb-bg-repeat', 'no-repeat');
       html.style.setProperty('--bb-bg-position', 'center center');
       html.style.setProperty('--bb-bg-fill-color', img.edgeColor || img.leftEdgeColor || 'transparent');
     } else if (norm.fitMode === 'tile') {
+      html.style.removeProperty('--bb-bg-ar');
+      html.style.setProperty('--bb-bg-feather-layer', 'none');
       html.style.setProperty('--bb-bg-size', 'auto');
       html.style.setProperty('--bb-bg-repeat', 'repeat');
       html.style.setProperty('--bb-bg-position', '0 0');
       html.style.setProperty('--bb-bg-fill-color', 'transparent');
     } else {
       // 'cover' (default): full-viewport fixed, never repeats
+      html.style.removeProperty('--bb-bg-ar');
+      html.style.setProperty('--bb-bg-feather-layer', 'none');
       html.style.setProperty('--bb-bg-size', 'cover');
       html.style.setProperty('--bb-bg-repeat', 'no-repeat');
       html.style.setProperty('--bb-bg-position', 'center center');
