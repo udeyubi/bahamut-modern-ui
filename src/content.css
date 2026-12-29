@@ -135,6 +135,7 @@ section.c-section.bb-reply-modal textarea#source.main-editor {
   min-height: 180px !important;
   max-height: min(460px, calc(100vh - 240px)) !important;
   overflow-y: auto !important;
+  overscroll-behavior: contain !important;
 }
 
 /* Keep Bahamut's floating editor panels above our modal */

@@ -543,6 +543,7 @@
     function openModal() {
       replySection.classList.add('bb-open');
       document.body.classList.add('bb-reply-modal-open');
+      bindIframeControls();
       clearTimeout(focusRetryTimer);
       requestAnimationFrame(() => {
         focusEditor();
@@ -599,24 +600,64 @@
     });
 
     const iframe = quickReply.querySelector('iframe#editor');
-    const bindIframeEsc = () => {
+    const bindIframeControls = () => {
       try {
         const doc = iframe?.contentDocument;
-        if (doc && !doc._bbEscBound) {
-          doc._bbEscBound = true;
+        if (!doc) return;
+        if (doc.documentElement) {
           doc.documentElement.style.overflowY = 'auto';
           doc.documentElement.style.scrollbarWidth = 'thin';
+          doc.documentElement.style.overscrollBehavior = 'contain';
+        }
+        if (doc.body) {
+          doc.body.style.overscrollBehavior = 'contain';
+        }
+        if (!doc._bbEscBound) {
+          doc._bbEscBound = true;
           doc.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
               closeModal();
             }
           });
         }
+        if (!doc._bbWheelLockBound) {
+          doc._bbWheelLockBound = true;
+          doc.addEventListener(
+            'wheel',
+            (e) => {
+              if (!replySection.classList.contains('bb-open')) return;
+              const scroller = doc.scrollingElement || doc.body || doc.documentElement;
+              const maxScrollY = scroller ? scroller.scrollHeight - scroller.clientHeight : 0;
+              const maxScrollX = scroller ? scroller.scrollWidth - scroller.clientWidth : 0;
+              const horizontalOnly = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+              if (horizontalOnly) {
+                if (!scroller || maxScrollX <= 1) {
+                  e.preventDefault();
+                  return;
+                }
+                const atLeft = scroller.scrollLeft <= 0 && e.deltaX < 0;
+                const atRight = scroller.scrollLeft >= maxScrollX - 1 && e.deltaX > 0;
+                if (atLeft || atRight) e.preventDefault();
+                return;
+              }
+              if (!scroller || maxScrollY <= 1) {
+                e.preventDefault();
+                return;
+              }
+              const atTop = scroller.scrollTop <= 0 && e.deltaY < 0;
+              const atBottom = scroller.scrollTop >= maxScrollY - 1 && e.deltaY > 0;
+              if (atTop || atBottom) {
+                e.preventDefault();
+              }
+            },
+            { passive: false }
+          );
+        }
       } catch (_) {}
     };
     if (iframe) {
-      bindIframeEsc();
-      iframe.addEventListener('load', bindIframeEsc);
+      bindIframeControls();
+      iframe.addEventListener('load', bindIframeControls);
     }
 
     // React to no-reload posting lifecycle events from page-bridge.js
