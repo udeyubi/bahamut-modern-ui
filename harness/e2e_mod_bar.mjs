@@ -34,6 +34,7 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
       avatarCount: avatars.length,
       hasMoreBtn: Boolean(moreBtn),
       preservesGamercard: Boolean(firstImg && firstImg.getAttribute('data-gamercard-userid')),
+      hasRedundantTitle: Boolean(avatars[0]?.hasAttribute('title') || firstImg?.hasAttribute('title')),
       barHeight: barRect ? Math.round(barRect.height) : null,
       barOverflowX: bar ? Math.max(0, bar.scrollWidth - bar.clientWidth) : null,
       barOpacity: barCs ? parseFloat(barCs.opacity) : null,
@@ -47,6 +48,7 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
   assert(bMod.enhanced && bMod.barOpacity === 1 && bMod.barVisibility === 'visible', 'B.php enhances .FM-rbox14-master into visible .bb-mod-bar', bMod);
   assert(bMod.titleText === `板務人員(${bMod.avatarCount})`, 'Bar displays text-only title 板務人員 (N)', bMod);
   assert(bMod.preservesGamercard, 'Preserves native img.gamercard[data-gamercard-userid]', bMod);
+  assert(!bMod.hasRedundantTitle, 'Removes redundant native title tooltip on avatar link/img so GamerCard is unobstructed', bMod);
   assert(bMod.barHeight === 44 && bMod.barOverflowX === 0, 'Bar locks to 44px single-row with 0px horizontal overflow', bMod);
   assert(bMod.avatarW === 24 && bMod.avatarH === 24 && bMod.avatarRadius === '50%', 'Avatars render as 24x24 circles', bMod);
   assert(!bMod.hasMoreBtn, 'No +K button when moderator count <= 6', bMod);

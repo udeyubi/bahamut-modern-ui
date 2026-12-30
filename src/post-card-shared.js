@@ -884,8 +884,10 @@
     const visibleMods = mods.slice(0, MOD_MAX_INLINE);
     for (const m of visibleMods) {
       m.anchor.classList.add('bb-mod-avatar');
-      if (m.uid && !m.anchor.getAttribute('title')) {
-        m.anchor.setAttribute('title', m.uid);
+      m.anchor.removeAttribute('title');
+      m.img?.removeAttribute('title');
+      if (m.uid && !m.anchor.getAttribute('aria-label')) {
+        m.anchor.setAttribute('aria-label', m.uid);
       }
       avatarsEl.appendChild(m.anchor);
     }
