@@ -614,6 +614,50 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
     samples
   );
 
+  // =========================================================================
+  // PART 5: Real Quick Reply button click -> openModal() + search blur + close
+  // =========================================================================
+  const qrBefore = await evalJs(`(() => {
+    // Prevent Bahamut's checkIsLogin() inside postTips.click() from redirecting logged-out headless tab
+    document.cookie = 'BAHAID=bbtestuser; path=/;';
+    const btn = document.querySelector('.baha_quicktool .bb-quick-reply-btn');
+    const searchInput = document.querySelector('input.gsc-input, #old_search_input, .main-nav input[type="text"], input[type="search"]');
+    if (searchInput) searchInput.focus();
+    const r = btn ? btn.getBoundingClientRect() : null;
+    return {
+      hasBtn: Boolean(btn),
+      rect: r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null,
+      searchFocused: Boolean(searchInput && document.activeElement === searchInput)
+    };
+  })()`);
+  assert(qrBefore.hasBtn, 'Right toolbar Quick Reply button (.bb-quick-reply-btn) exists', qrBefore);
+
+  await realClick('.baha_quicktool .bb-quick-reply-btn', { scrollIntoView: false });
+  await sleep(300);
+
+  const qrOpened = await evalJs(`(() => {
+    const modal = document.querySelector('section.c-section.bb-reply-modal');
+    const searchInput = document.querySelector('input.gsc-input, #old_search_input, .main-nav input[type="text"], input[type="search"]');
+    return {
+      href: location.href,
+      modalOpen: Boolean(modal && modal.classList.contains('bb-open')),
+      bodyClass: document.body.classList.contains('bb-reply-modal-open'),
+      searchStillFocused: Boolean(searchInput && document.activeElement === searchInput)
+    };
+  })()`);
+  assert(qrOpened.modalOpen && qrOpened.bodyClass, 'Clicking Quick Reply button opens reply modal cleanly (zero runtime errors)', { qrBefore, qrOpened });
+  assert(qrOpened.searchStillFocused === false, 'Opening Quick Reply blurs external search input', qrOpened);
+
+  await screenshot('harness/.artifacts/stage2_quick_reply_open.png');
+
+  await realClick('section.c-section.bb-reply-modal .bb-modal-close', { scrollIntoView: false });
+  await sleep(250);
+  const qrClosed = await evalJs(`({
+    modalOpen: Boolean(document.querySelector('section.c-section.bb-reply-modal.bb-open')),
+    bodyClass: document.body.classList.contains('bb-reply-modal-open')
+  })`);
+  assert(!qrClosed.modalOpen && !qrClosed.bodyClass, 'Quick Reply modal closes cleanly', qrClosed);
+
   return {
     passed: checks.length,
     checks: checks.map((c) => c.msg),

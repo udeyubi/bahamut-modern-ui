@@ -23,6 +23,7 @@
     buildSmallAvatarUrl,
     renderTwitterPost,
     attachModalWheelLock,
+    blurExternalInputOnModalOpen,
     readCachedBooleanSetting,
     writeCachedBooleanSetting,
     readBooleanSetting,
@@ -718,7 +719,7 @@
     let focusRetryTimer = null;
 
     function openModal() {
-      S.blurExternalInputOnModalOpen?.(replySection);
+      blurExternalInputOnModalOpen?.(replySection);
       replySection.classList.add('bb-open');
       document.body.classList.add('bb-reply-modal-open');
       bindIframeControls();
