@@ -355,8 +355,17 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
 
   // Clean up test storage
   await evalExt(`new Promise((resolve) => {
-    chrome.storage.local.remove(['bb_favorite_stickers_v1', 'bb_recent_stickers_v1', 'bb_sticker_names_v1'], () => resolve(true));
+    chrome.storage.local.remove([
+      'bb_favorite_stickers_v1', 'bb_favorite_stickers_meta_v1',
+      'bb_recent_stickers_v1', 'bb_recent_stickers_meta_v1',
+      'bb_sticker_names_v1', 'bb_sticker_names_meta_v1'
+    ], () => resolve(true));
   })`);
+  await evalJs(`(() => {
+    localStorage.removeItem('bb_favorite_stickers_mirror_v1');
+    localStorage.removeItem('bb_recent_stickers_mirror_v1');
+    localStorage.removeItem('bb_sticker_names_mirror_v1');
+  })()`);
 
   return { passed: checks.length, checks };
 }

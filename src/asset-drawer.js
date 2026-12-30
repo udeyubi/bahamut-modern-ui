@@ -13,10 +13,18 @@
     stickerWheelEnabled: true
   });
   const TEMPLATES_KEY = 'bb_user_templates_v1';
+  const TEMPLATES_META_KEY = 'bb_user_templates_meta_v1';
+  const TEMPLATES_MIRROR_KEY = 'bb_user_templates_mirror_v1';
   const RECENT_STICKERS_KEY = 'hahamut_stickered';
   const EXTENDED_RECENT_KEY = 'bb_recent_stickers_v1';
+  const EXTENDED_RECENT_META_KEY = 'bb_recent_stickers_meta_v1';
+  const EXTENDED_RECENT_MIRROR_KEY = 'bb_recent_stickers_mirror_v1';
   const FAVORITE_STICKERS_KEY = 'bb_favorite_stickers_v1';
+  const FAVORITE_STICKERS_META_KEY = 'bb_favorite_stickers_meta_v1';
+  const FAVORITE_STICKERS_MIRROR_KEY = 'bb_favorite_stickers_mirror_v1';
   const STICKER_NAMES_KEY = 'bb_sticker_names_v1';
+  const STICKER_NAMES_META_KEY = 'bb_sticker_names_meta_v1';
+  const STICKER_NAMES_MIRROR_KEY = 'bb_sticker_names_mirror_v1';
   const TAB_STATE_KEY = 'bb_asset_drawer_tab_state_v1';
   const VALID_TABS = new Set(['symbols', 'home', 'cache', 'templates']);
   const VALID_SYMBOL_SUBS = new Set(['emoticon', 'gif', 'sticker']);
@@ -178,19 +186,20 @@
   let templatesList = [];
   let templatesLoaded = false;
 
-  // ---------- Storage Helpers ----------
+  // ---------- Storage Helpers (Dual-Write with forum.gamer.com.tw localStorage Mirror) ----------
   function storageLocalGet(defaults) {
+    const fallback = Array.isArray(defaults) ? {} : defaults;
     return new Promise((resolve) => {
       try {
         if (!chrome?.storage?.local) {
-          resolve(defaults);
+          resolve(fallback);
           return;
         }
         chrome.storage.local.get(defaults, (res) => {
-          resolve(chrome.runtime?.lastError ? defaults : res || defaults);
+          resolve(chrome.runtime?.lastError ? fallback : res || fallback);
         });
       } catch (_) {
-        resolve(defaults);
+        resolve(fallback);
       }
     });
   }
@@ -213,6 +222,71 @@
         reject(err);
       }
     });
+  }
+
+  function readLocalMirror(mirrorKey) {
+    try {
+      const raw = localStorage.getItem(mirrorKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const updatedAt = Number(parsed.updatedAt) || 0;
+      return { updatedAt, data: parsed.data };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeLocalMirror(mirrorKey, data, updatedAt = Date.now()) {
+    try {
+      localStorage.setItem(mirrorKey, JSON.stringify({ updatedAt, data }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function reconcileMirroredValue(storageRes, primaryKey, metaKey, mirrorKey, sanitize) {
+    const hasPrimary =
+      storageRes &&
+      Object.prototype.hasOwnProperty.call(storageRes, primaryKey) &&
+      storageRes[primaryKey] !== undefined;
+    const primaryUpdatedAt = Number(storageRes?.[metaKey]?.updatedAt) || 0;
+    const mirror = readLocalMirror(mirrorKey);
+
+    // 1. Extension storage wiped / reinstalled -> recover from forum localStorage mirror
+    if (!hasPrimary && mirror) {
+      const recovered = sanitize(mirror.data);
+      const ts = mirror.updatedAt || Date.now();
+      void storageLocalSet({ [primaryKey]: recovered, [metaKey]: { updatedAt: ts } }).catch(() => {});
+      return recovered;
+    }
+
+    // 2. Old un-refreshed tab wrote to localStorage mirror after extension reload -> recover newer mirror
+    if (hasPrimary && mirror && mirror.updatedAt > primaryUpdatedAt) {
+      const recovered = sanitize(mirror.data);
+      void storageLocalSet({ [primaryKey]: recovered, [metaKey]: { updatedAt: mirror.updatedAt } }).catch(() => {});
+      return recovered;
+    }
+
+    // 3. Normal path: chrome.storage.local is authoritative; keep localStorage mirror synced
+    if (hasPrimary) {
+      const value = sanitize(storageRes[primaryKey]);
+      if (!mirror || primaryUpdatedAt > mirror.updatedAt) {
+        writeLocalMirror(mirrorKey, value, primaryUpdatedAt || Date.now());
+      }
+      return value;
+    }
+
+    return sanitize(null);
+  }
+
+  function persistMirroredValue(primaryKey, metaKey, mirrorKey, value) {
+    const updatedAt = Date.now();
+    const mirrored = writeLocalMirror(mirrorKey, value, updatedAt);
+    return storageLocalSet({ [primaryKey]: value, [metaKey]: { updatedAt } })
+      .then(() => ({ ok: true, mirrored }))
+      .catch((err) => ({ ok: false, mirrored, error: err }));
   }
 
   // ---------- Clipboard Fallback ----------
@@ -808,10 +882,19 @@
       } else {
         delete stickerNamesMap[key];
       }
-      await storageLocalSet({ [STICKER_NAMES_KEY]: stickerNamesMap }).catch(() => {});
+      const saveRes = await persistMirroredValue(
+        STICKER_NAMES_KEY,
+        STICKER_NAMES_META_KEY,
+        STICKER_NAMES_MIRROR_KEY,
+        stickerNamesMap
+      );
       closeStickerRename();
       renderSelectedStickerPack();
-      setFeedback(nextName ? `已命名貼圖為「${nextName}」` : '已清除貼圖名稱');
+      if (!saveRes.ok && saveRes.mirrored) {
+        setFeedback('已暫存名稱（套件已重載，重整後將同步）');
+      } else {
+        setFeedback(nextName ? `已命名貼圖為「${nextName}」` : '已清除貼圖名稱');
+      }
     };
 
     form.addEventListener('submit', (e) => {
@@ -925,44 +1008,83 @@
     return favoriteStickerKeys.has(stickerKey(packId, sid));
   }
 
+  function sanitizeStickerNames(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v.trim().slice(0, 30);
+      }
+    }
+    return out;
+  }
+
   function toggleFavoriteSticker(packId, sid) {
     const g = Number(packId);
     const s = String(sid).trim();
     if (!Number.isFinite(g) || g <= 0 || !s) return { ok: false, favorited: false };
     const key = stickerKey(g, s);
+    let favorited = false;
     if (favoriteStickerKeys.has(key)) {
       setFavoriteStickersCache(
         favoriteStickersCache.filter(
           (item) => stickerKey(item.sticker_group, item.sticker_img) !== key
         )
       );
-      void storageLocalSet({ [FAVORITE_STICKERS_KEY]: favoriteStickersCache }).catch(() => {});
-      return { ok: true, favorited: false };
+      favorited = false;
+    } else {
+      if (favoriteStickersCache.length >= MAX_FAVORITE_STICKERS) {
+        return { ok: false, favorited: false, reason: 'limit' };
+      }
+      setFavoriteStickersCache([{ sticker_group: g, sticker_img: s }, ...favoriteStickersCache]);
+      favorited = true;
     }
-    if (favoriteStickersCache.length >= MAX_FAVORITE_STICKERS) {
-      return { ok: false, favorited: false, reason: 'limit' };
-    }
-    setFavoriteStickersCache([{ sticker_group: g, sticker_img: s }, ...favoriteStickersCache]);
-    void storageLocalSet({ [FAVORITE_STICKERS_KEY]: favoriteStickersCache }).catch(() => {});
-    return { ok: true, favorited: true };
+    const persistPromise = persistMirroredValue(
+      FAVORITE_STICKERS_KEY,
+      FAVORITE_STICKERS_META_KEY,
+      FAVORITE_STICKERS_MIRROR_KEY,
+      favoriteStickersCache
+    );
+    return { ok: true, favorited, persistPromise };
   }
 
   async function loadStickerLocalData({ force = false } = {}) {
     if (stickerLocalLoaded && !force) return;
     if (stickerLocalPromise && !force) return stickerLocalPromise;
     stickerLocalPromise = (async () => {
-      const res = await storageLocalGet({
-        [EXTENDED_RECENT_KEY]: [],
-        [FAVORITE_STICKERS_KEY]: [],
-        [STICKER_NAMES_KEY]: {}
-      });
+      const res = await storageLocalGet([
+        EXTENDED_RECENT_KEY,
+        EXTENDED_RECENT_META_KEY,
+        FAVORITE_STICKERS_KEY,
+        FAVORITE_STICKERS_META_KEY,
+        STICKER_NAMES_KEY,
+        STICKER_NAMES_META_KEY
+      ]);
       const nativeList = readNativeRecentStickers();
-      const extList = Array.isArray(res?.[EXTENDED_RECENT_KEY]) ? res[EXTENDED_RECENT_KEY] : [];
+      const extList = reconcileMirroredValue(
+        res,
+        EXTENDED_RECENT_KEY,
+        EXTENDED_RECENT_META_KEY,
+        EXTENDED_RECENT_MIRROR_KEY,
+        sanitizeRecentList
+      );
       // Merge native top entries first so stickers clicked in native Bahamut UI appear in Recent
       recentStickersCache = sanitizeRecentList([...nativeList, ...extList]);
-      setFavoriteStickersCache(res?.[FAVORITE_STICKERS_KEY]);
-      const rawNames = res?.[STICKER_NAMES_KEY];
-      stickerNamesMap = rawNames && typeof rawNames === 'object' ? { ...rawNames } : {};
+      const favList = reconcileMirroredValue(
+        res,
+        FAVORITE_STICKERS_KEY,
+        FAVORITE_STICKERS_META_KEY,
+        FAVORITE_STICKERS_MIRROR_KEY,
+        sanitizeFavoriteList
+      );
+      setFavoriteStickersCache(favList);
+      stickerNamesMap = reconcileMirroredValue(
+        res,
+        STICKER_NAMES_KEY,
+        STICKER_NAMES_META_KEY,
+        STICKER_NAMES_MIRROR_KEY,
+        sanitizeStickerNames
+      );
       stickerLocalLoaded = true;
     })().finally(() => {
       stickerLocalPromise = null;
@@ -992,8 +1114,13 @@
     const entry = { sticker_group: Number(packId), sticker_img: String(stickerId) };
     recentStickersCache = sanitizeRecentList([entry, ...recentStickersCache]);
     recentGridDirty = true;
-    // Dual-write: extended list (up to 72) in chrome.storage.local + top 16 back to native localStorage
-    void storageLocalSet({ [EXTENDED_RECENT_KEY]: recentStickersCache }).catch(() => {});
+    // Dual-write: extended list (up to 72) in chrome.storage.local + mirror + top 16 back to native localStorage
+    void persistMirroredValue(
+      EXTENDED_RECENT_KEY,
+      EXTENDED_RECENT_META_KEY,
+      EXTENDED_RECENT_MIRROR_KEY,
+      recentStickersCache
+    );
     try {
       localStorage.setItem(RECENT_STICKERS_KEY, JSON.stringify(recentStickersCache.slice(0, 16)));
     } catch (_) {}
@@ -1165,6 +1292,11 @@
           return;
         }
         setFeedback(res.favorited ? '已加入最愛' : '已從最愛移除');
+        void res.persistPromise?.then((persistRes) => {
+          if (persistRes && !persistRes.ok && persistRes.mirrored) {
+            setFeedback('已暫存本機（套件已重載，重整後將同步）');
+          }
+        });
         if (!q && selectedPackId === 'favorites') {
           renderSelectedStickerPack({ preserveScroll: true });
         } else {
@@ -1472,14 +1604,28 @@
   }
 
   async function loadTemplates() {
-    const res = await storageLocalGet({ [TEMPLATES_KEY]: [] });
-    templatesList = sanitizeTemplates(res?.[TEMPLATES_KEY]);
+    const res = await storageLocalGet([TEMPLATES_KEY, TEMPLATES_META_KEY]);
+    templatesList = reconcileMirroredValue(
+      res,
+      TEMPLATES_KEY,
+      TEMPLATES_META_KEY,
+      TEMPLATES_MIRROR_KEY,
+      sanitizeTemplates
+    );
     templatesLoaded = true;
     renderTemplates();
   }
 
   async function saveTemplates() {
-    await storageLocalSet({ [TEMPLATES_KEY]: templatesList });
+    const res = await persistMirroredValue(
+      TEMPLATES_KEY,
+      TEMPLATES_META_KEY,
+      TEMPLATES_MIRROR_KEY,
+      templatesList
+    );
+    if (!res.ok && res.mirrored) {
+      setFeedback('已暫存範本（套件已重載，重整後將同步）');
+    }
   }
 
   function renderTemplates() {
@@ -2450,17 +2596,20 @@
       if (CORE?.HISTORY_KEY && changes[CORE.HISTORY_KEY] && isOpen && activeTab === 'cache') {
         void refreshCacheImages();
       }
-      if (changes[TEMPLATES_KEY] && templatesLoaded) {
+      if (changes[TEMPLATES_KEY] && changes[TEMPLATES_KEY].newValue !== undefined && templatesLoaded) {
         templatesList = sanitizeTemplates(changes[TEMPLATES_KEY].newValue);
+        writeLocalMirror(TEMPLATES_MIRROR_KEY, templatesList, Date.now());
         if (isOpen && activeTab === 'templates') renderTemplates();
       }
-      if (changes[EXTENDED_RECENT_KEY]) {
+      if (changes[EXTENDED_RECENT_KEY] && changes[EXTENDED_RECENT_KEY].newValue !== undefined) {
         recentStickersCache = sanitizeRecentList(changes[EXTENDED_RECENT_KEY].newValue);
+        writeLocalMirror(EXTENDED_RECENT_MIRROR_KEY, recentStickersCache, Date.now());
         // Defer re-rendering the open "最近使用" grid so stickers do not jump under the user's cursor while clicking
         recentGridDirty = true;
       }
-      if (changes[FAVORITE_STICKERS_KEY]) {
+      if (changes[FAVORITE_STICKERS_KEY] && changes[FAVORITE_STICKERS_KEY].newValue !== undefined) {
         const changed = setFavoriteStickersCache(changes[FAVORITE_STICKERS_KEY].newValue);
+        writeLocalMirror(FAVORITE_STICKERS_MIRROR_KEY, favoriteStickersCache, Date.now());
         if (changed) {
           if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
             renderSelectedStickerPack({ preserveScroll: true });
@@ -2470,9 +2619,9 @@
           }
         }
       }
-      if (changes[STICKER_NAMES_KEY]) {
-        const raw = changes[STICKER_NAMES_KEY].newValue;
-        stickerNamesMap = raw && typeof raw === 'object' ? { ...raw } : {};
+      if (changes[STICKER_NAMES_KEY] && changes[STICKER_NAMES_KEY].newValue !== undefined) {
+        stickerNamesMap = sanitizeStickerNames(changes[STICKER_NAMES_KEY].newValue);
+        writeLocalMirror(STICKER_NAMES_MIRROR_KEY, stickerNamesMap, Date.now());
         if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
           renderSelectedStickerPack();
         }

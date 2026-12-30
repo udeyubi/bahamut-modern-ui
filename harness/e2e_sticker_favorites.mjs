@@ -124,11 +124,20 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
 
   await sleep(500);
 
-  // Start clean: clear sticker caches in extension storage & localStorage
+  // Start clean: clear sticker caches in extension storage & localStorage mirrors
   await evalExt(`new Promise((resolve) => {
-    chrome.storage.local.remove(['bb_favorite_stickers_v1', 'bb_recent_stickers_v1', 'bb_sticker_names_v1'], () => resolve(true));
+    chrome.storage.local.remove([
+      'bb_favorite_stickers_v1', 'bb_favorite_stickers_meta_v1',
+      'bb_recent_stickers_v1', 'bb_recent_stickers_meta_v1',
+      'bb_sticker_names_v1', 'bb_sticker_names_meta_v1'
+    ], () => resolve(true));
   })`);
-  await evalJs(`localStorage.removeItem('hahamut_stickered')`);
+  await evalJs(`(() => {
+    localStorage.removeItem('hahamut_stickered');
+    localStorage.removeItem('bb_favorite_stickers_mirror_v1');
+    localStorage.removeItem('bb_recent_stickers_mirror_v1');
+    localStorage.removeItem('bb_sticker_names_mirror_v1');
+  })()`);
 
   // Dark theme first
   await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
@@ -381,6 +390,42 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
     afterReloadFavs
   );
 
+  // 7b. Simulate extension reinstall / chrome.storage.local wipe -> auto-recover from forum localStorage mirror!
+  await evalExt(`new Promise((resolve) => {
+    chrome.storage.local.remove(['bb_favorite_stickers_v1', 'bb_favorite_stickers_meta_v1'], () => resolve(true));
+  })`);
+  extContextId = null;
+  const loadedAfterWipe = new Promise((resolve) => {
+    cdp.on('Page.loadEventFired', () => resolve());
+  });
+  await cdp.send('Page.reload', {});
+  await Promise.race([loadedAfterWipe, sleep(10000)]);
+  await sleep(800);
+
+  await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-asset-drawer'))`);
+  await sleep(700);
+  await realClick('.bb-asset-drawer .bb-ad-pack-btn[data-pack-id="favorites"]');
+  await sleep(250);
+
+  const afterWipeRecovery = await evalJs(`(() => {
+    const keys = Array.from(document.querySelectorAll('.bb-asset-drawer .bb-ad-sticker-btn')).map(el => el.dataset.stickerKey);
+    const title = document.querySelector('.bb-asset-drawer [data-sticker-title]')?.textContent?.trim() || '';
+    return { keys, title };
+  })()`);
+  const backfilledStorage = await evalExt(`new Promise((resolve) => {
+    chrome.storage.local.get('bb_favorite_stickers_v1', (res) => resolve(res.bb_favorite_stickers_v1));
+  })`);
+  assert(
+    afterWipeRecovery.title === '最愛貼圖（2 / 500）' &&
+      afterWipeRecovery.keys[0] === '1:02' &&
+      afterWipeRecovery.keys[1] === '1:01' &&
+      Array.isArray(backfilledStorage) &&
+      backfilledStorage.length === 2,
+    'Favorites auto-recovered from localStorage mirror and backfilled into chrome.storage.local after storage wipe',
+    { afterWipeRecovery, backfilledStorage }
+  );
+
   // 8. Test hidden pack retention + expired pack filtering + cross-tab storage.onChanged + 500-cap
   // Seed 499 items (pack 4 hidden + pack 5 expired + synthetic pack 2 items) + 1 more = 500 total
   await evalExt(`new Promise((resolve) => {
@@ -428,8 +473,15 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
 
   // Clean up test storage and close drawer via Esc across transition samples
   await evalExt(`new Promise((resolve) => {
-    chrome.storage.local.remove(['bb_favorite_stickers_v1', 'bb_recent_stickers_v1'], () => resolve(true));
+    chrome.storage.local.remove([
+      'bb_favorite_stickers_v1', 'bb_favorite_stickers_meta_v1',
+      'bb_recent_stickers_v1', 'bb_recent_stickers_meta_v1'
+    ], () => resolve(true));
   })`);
+  await evalJs(`(() => {
+    localStorage.removeItem('bb_favorite_stickers_mirror_v1');
+    localStorage.removeItem('bb_recent_stickers_mirror_v1');
+  })()`);
   await realKey('Escape');
   const samples = [];
   for (const ms of [50, 100, 250, 1100]) {
