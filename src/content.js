@@ -2163,22 +2163,54 @@
     if (!menuPath || !fixedHeader || fixedHeader.classList.contains('bb-header-slot')) return;
 
     // Move .c-fixed-header--scroll right after #BH-menu-path (above #bh-banner)
-    // so it shares the exact same 40px slot at top:44px and never waits below or covers the ad.
+    // and lock it via position: fixed aligned to #BH-menu-path's exact viewport slot
+    // (avoiding Blink's position:sticky selection-autoscroll-to-top bug when highlighting title text).
     menuPath.insertAdjacentElement('afterend', fixedHeader);
     fixedHeader.classList.add('bb-header-slot');
 
     const cMenu = fixedHeader.querySelector('.c-menu');
+    const mainNav = document.querySelector('.main-nav');
+    const mainCol = menuPath.closest('.main-container__main');
+    const sidebar = document.querySelector('.main-sidebar__left');
+
+    function syncSlotGeometry() {
+      const refRect = menuPath.getBoundingClientRect();
+      const fallbackRect = mainCol ? mainCol.getBoundingClientRect() : null;
+      const rect = refRect.width > 0 ? refRect : fallbackRect;
+      if (rect && rect.width > 0) {
+        fixedHeader.style.setProperty('--bb-header-slot-left', `${rect.left}px`);
+        fixedHeader.style.setProperty('--bb-header-slot-width', `${rect.width}px`);
+      }
+      const navHeight = mainNav ? Math.round(mainNav.getBoundingClientRect().height) : 44;
+      if (navHeight > 0) {
+        fixedHeader.style.setProperty('--bb-header-slot-top', `${navHeight}px`);
+      }
+    }
 
     function updateSwap() {
       const scrolledPastTop = window.scrollY > 0;
+      if (scrolledPastTop) {
+        syncSlotGeometry();
+      }
       fixedHeader.classList.toggle('bb-show', scrolledPastTop);
       if (cMenu) {
         cMenu.classList.toggle('is-scroll', scrolledPastTop);
       }
     }
 
+    syncSlotGeometry();
     updateSwap();
     window.addEventListener('scroll', updateSwap, { passive: true });
+    window.addEventListener('resize', syncSlotGeometry, { passive: true });
+
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(syncSlotGeometry);
+      ro.observe(menuPath);
+      if (mainCol) ro.observe(mainCol);
+    }
+    if (sidebar) {
+      sidebar.addEventListener('transitionend', syncSlotGeometry);
+    }
   }
 
   function isScrollablePinTarget(el) {

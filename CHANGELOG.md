@@ -21,6 +21,9 @@
   - 於 `src/post-card-shared.css` 強制套用 `position: relative !important; max-width: 100%`，防止動態載入（快速回文自動載入、無限滾動換頁、監看新回覆）與快速預覽／通知牆的防雷 `::after` 遮罩整片覆蓋整個樓層卡片或預覽左欄。
   - 於 `src/content.css` 為包著文章圖片的 `.is-spoiler-text` 補上對齊固定框寬度（`width: 100%; max-width: 640px`），避免圖片 lazyload 前塌陷成細條。
   - 於 `src/page-bridge.js` 新增 `bindPostSpoilers()`，為所有 `bb:hydrate-posts` 動態樓層與快速預覽補綁防雷點擊展開與 `spoiler-tippy`，展開或關閉預覽時自動銷毀 Tippy 不留殘影。
+- **修正捲動後上方文章標題列反白選取時畫面暴衝回頂部與誤選次導覽列**：
+  - 原先 `.c-fixed-header--scroll` 採 `position: sticky`（與巴哈原生寫法相同），在 Chromium 拖曳反白標題文字時會觸發 Blink 的 sticky selection autoscroll 回跳 `scrollY = 0`，連帶拉下 `#BH-menu-path` 造成誤選次導覽文字。
+  - 於 `src/content.css` 與 `src/content.js` 將 `.c-fixed-header--scroll.bb-header-slot` 改為 `position: fixed` 並透過 `ResizeObserver` 與 `#BH-menu-path` 槽位（`top`／`left`／`width`）即時對齊，同時將收起中的 `#BH-menu-path.fixed` 與標題列按鈕區設為 `user-select: none`、僅 `.title` 保留 `user-select: text`，反白標題時 `0px` 捲動偏移且不誤選次導覽，上捲還原次導覽列行為完全保留。
 
 ---
 
