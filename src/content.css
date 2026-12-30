@@ -141,8 +141,26 @@ section.c-section.bb-reply-modal textarea#source.main-editor {
 /* Keep Bahamut's floating editor panels above our modal */
 body.bb-reply-modal-open #fe_balloon_toolbar,
 body.bb-reply-modal-open #fe_emoticon,
-body.bb-reply-modal-open #fe_color_picker {
+body.bb-reply-modal-open #fe_color_picker,
+body.bb-reply-modal-open #_bhrteTableContextMenu {
   z-index: 960 !important;
+}
+
+body.bb-reply-modal-open #_bhrteTableSubContextMenu {
+  z-index: 961 !important;
+}
+
+body.bb-reply-modal-open div.bahaRte_popup,
+body.bb-reply-modal-open #editorResizerHoverDiv {
+  z-index: 962 !important;
+}
+
+body.bb-reply-modal-open #bhrte_tipmask {
+  z-index: 963 !important;
+}
+
+body.bb-reply-modal-open #bhrte_tip {
+  z-index: 964 !important;
 }
 
 /* Right-side quicktool buttons ("回文" primary + "看我的文" + "監看此串") */

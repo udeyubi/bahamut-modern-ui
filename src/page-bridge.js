@@ -81,20 +81,102 @@
     return null;
   }
 
+  function getDialogTippyTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ||
+      Boolean(window.Util?.Theme?.Dark?.applying?.())
+      ? 'dark'
+      : 'light';
+  }
+
+  function enhanceDialogCommentTippies(scope) {
+    if (!scope) return;
+    const dialogBackdrop = scope.closest('.bb-notice-dialog-backdrop');
+    if (!dialogBackdrop) return;
+
+    const targets = scope.querySelectorAll(
+      '.tippy-reply-menu, .tippy-gpbp-list, .gp-count, .bp-count, ' +
+      '.reply-content__header .edittime[data-tippy-content], ' +
+      '.reply-content__footer .edittime[data-tippy-content]'
+    );
+
+    for (const el of targets) {
+      const tippyInst = el._tippy;
+      if (!tippyInst || tippyInst._bbDialogPatched) continue;
+      tippyInst._bbDialogPatched = true;
+
+      const isReplyMenu = el.classList.contains('tippy-reply-menu');
+      const isGpBpList =
+        el.classList.contains('tippy-gpbp-list') ||
+        el.classList.contains('gp-count') ||
+        el.classList.contains('bp-count');
+      const kind = isReplyMenu ? 'reply-menu' : isGpBpList ? 'gpbp-list' : 'comment-date';
+      const scrollPane = el.closest('.bb-x-right') || el.closest('.bb-x-left') || scope;
+      const origOnShow = tippyInst.props?.onShow;
+      const fallbackPlacements = isReplyMenu
+        ? ['bottom-end', 'top-end', 'left', 'left-end', 'left-start']
+        : isGpBpList
+          ? ['bottom-start', 'top-start', 'bottom-end', 'top-end', 'left', 'right']
+          : ['top', 'bottom', 'left', 'right'];
+
+      const nextProps = {
+        appendTo: () => dialogBackdrop,
+        zIndex: 9999,
+        popperOptions: {
+          strategy: 'fixed',
+          modifiers: [
+            {
+              name: 'flip',
+              options: {
+                boundary: scrollPane,
+                fallbackPlacements,
+                padding: 8
+              }
+            },
+            {
+              name: 'preventOverflow',
+              options: {
+                boundary: dialogBackdrop,
+                altAxis: true,
+                padding: 8
+              }
+            }
+          ]
+        },
+        ...(isReplyMenu || isGpBpList ? { theme: getDialogTippyTheme() } : {}),
+        onShow(instance) {
+          if (isReplyMenu || isGpBpList) {
+            instance.setProps({ theme: getDialogTippyTheme() });
+          }
+          if (instance.popper) {
+            instance.popper.dataset.bbDialogTippy = kind;
+          }
+          const res = typeof origOnShow === 'function' ? origOnShow(instance) : undefined;
+          if (res === false) return false;
+          requestAnimationFrame(() => {
+            try { instance.popperInstance?.update?.(); } catch (_) {}
+          });
+          return res;
+        }
+      };
+
+      try {
+        tippyInst.setProps(nextProps);
+      } catch (_) {
+        tippyInst._bbDialogPatched = false;
+      }
+    }
+  }
+
   function enhanceDialogPostMenus(container) {
     if (!container) return;
     const dialogBackdrop = container.closest('.bb-notice-dialog-backdrop') || document.body;
-    const getTheme = () =>
-      document.documentElement.getAttribute('data-theme') === 'dark' ||
-      Boolean(window.Util?.Theme?.Dark?.applying?.())
-        ? 'dark'
-        : 'light';
+    const patchScope = dialogBackdrop !== document.body ? dialogBackdrop : container;
 
-    const menuButtons = container.querySelectorAll('.tippy-option-menu, .tippy-manage-menu, .tippy-post-info');
+    const menuButtons = patchScope.querySelectorAll('.tippy-option-menu, .tippy-manage-menu, .tippy-post-info');
     for (const btn of menuButtons) {
       const tippyInst = btn._tippy;
-      if (!tippyInst || btn._bbDialogMenuPatched) continue;
-      btn._bbDialogMenuPatched = true;
+      if (!tippyInst || tippyInst._bbDialogPatched) continue;
+      tippyInst._bbDialogPatched = true;
 
       const isOptionMenu = btn.classList.contains('tippy-option-menu');
       const isManageMenu = btn.classList.contains('tippy-manage-menu');
@@ -128,7 +210,7 @@
           ]
         },
         onShow(instance) {
-          instance.setProps({ theme: getTheme() });
+          instance.setProps({ theme: getDialogTippyTheme() });
           const res = typeof origOnShow === 'function' ? origOnShow(instance) : undefined;
           if (res === false) return false;
 
@@ -185,10 +267,11 @@
       try {
         tippyInst.setProps(nextProps);
       } catch (_) {
-        btn._bbDialogMenuPatched = false;
+        tippyInst._bbDialogPatched = false;
       }
 
-      if (isOptionMenu || isManageMenu) {
+      if ((isOptionMenu || isManageMenu) && !btn._bbDialogClickBound) {
+        btn._bbDialogClickBound = true;
         btn.addEventListener('click', () => {
           if (btn._tippy && !btn._tippy.state?.isShown) {
             try { btn._tippy.show(); } catch (_) {}
@@ -196,6 +279,8 @@
         });
       }
     }
+
+    enhanceDialogCommentTippies(patchScope);
   }
 
   function validateBahamutAssetUrl(url, fallback) {
@@ -451,6 +536,7 @@
     try { C.bindCommentGpBpListTippy?.(listEl); } catch (_) {}
     try { C.bindCommentDateTippy?.(listEl); } catch (_) {}
     try { window.GamerCard?.bind?.('.bb-notice-dialog-body'); } catch (_) {}
+    try { enhanceDialogCommentTippies(listEl); } catch (_) {}
   }
 
   function bindDialogCommentControls(container, postEl, C) {
@@ -485,6 +571,25 @@
       replyFooter._bbExpanded = false;
       replyFooter._bbInitialSortDesc = window.Cookies?.get?.('ckFORUM_commentSort') === 'true';
       replyFooter._bbSortDesc = replyFooter._bbInitialSortDesc;
+
+      if (!commendList._bbTippyObserver) {
+        let patchQueued = false;
+        const obs = new MutationObserver(() => {
+          if (patchQueued) return;
+          patchQueued = true;
+          queueMicrotask(() => {
+            patchQueued = false;
+            if (!commendList.isConnected) return;
+            try { enhanceDialogCommentTippies(commendList); } catch (_) {}
+            requestAnimationFrame(() => {
+              if (!commendList.isConnected) return;
+              try { enhanceDialogCommentTippies(commendList); } catch (_) {}
+            });
+          });
+        });
+        obs.observe(commendList, { childList: true });
+        commendList._bbTippyObserver = obs;
+      }
     }
 
     // 1. Scoped expand / load older comments
@@ -874,7 +979,7 @@
     const roots = new Set();
     if (backdrop) {
       backdrop.querySelectorAll('[data-tippy-root]').forEach((r) => roots.add(r));
-      backdrop.querySelectorAll('[aria-expanded="true"]').forEach((el) => {
+      backdrop.querySelectorAll('[aria-expanded="true"], [aria-describedby^="tippy-"]').forEach((el) => {
         try {
           el._tippy?.hide?.();
           if (document.activeElement === el && typeof el.blur === 'function') {
@@ -884,7 +989,7 @@
       });
     }
     document.querySelectorAll('[data-tippy-root]').forEach((r) => {
-      if (r.querySelector('.baha_gif, .add-gif_box, .tag-list')) {
+      if (r.querySelector('.usercard, #gpbpList, .dropdown-menu, .tag-list, .baha_gif, .add-gif_box')) {
         roots.add(r);
       }
     });
