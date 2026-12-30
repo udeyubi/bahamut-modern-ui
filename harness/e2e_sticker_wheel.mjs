@@ -257,6 +257,118 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
   }
   assert(escSamples.every((open) => open === false), 'Escape closed wheel cleanly across all transition samples', { escSamples });
 
+  // 4b. Top-edge placement flip: when comment box sits near top nav, wheel flips below without overlapping nav or textarea
+  await evalJs(`(() => {
+    const ta = document.querySelector('.c-reply .reply-input textarea.content-edit');
+    if (ta) ta.blur();
+    const ri = document.querySelector('.c-reply .reply-input');
+    if (ri) {
+      const r = ri.getBoundingClientRect();
+      window.scrollBy(0, r.top - 110);
+    }
+  })()`);
+  await sleep(250);
+  await realClick('.c-reply .reply-input textarea.content-edit', { scrollIntoView: false });
+  await sleep(380);
+  const belowState = await evalJs(`(() => {
+    const wheel = document.querySelector('.bb-sticker-wheel');
+    const ri = document.querySelector('.c-reply .reply-input');
+    const nav = document.querySelector('.main-nav');
+    if (!wheel || !ri) return null;
+    const wr = wheel.getBoundingClientRect();
+    const rr = ri.getBoundingClientRect();
+    const nr = nav ? nav.getBoundingClientRect() : null;
+    return {
+      isOpen: wheel.classList.contains('bb-open') && !wheel.hidden,
+      isBelow: wheel.classList.contains('is-below'),
+      placement: wheel.dataset.swPlacement,
+      wheelTop: Math.round(wr.top),
+      replyBottom: Math.round(rr.bottom),
+      navBottom: nr ? Math.round(nr.bottom) : 0
+    };
+  })()`);
+  assert(
+    belowState && belowState.isOpen && belowState.isBelow && belowState.placement === 'below',
+    'Wheel flips to below placement when comment input is near top navigation bar',
+    belowState
+  );
+  assert(
+    belowState.wheelTop >= belowState.replyBottom && belowState.wheelTop >= belowState.navBottom,
+    'Flipped wheel does not overlap main-nav or comment reply-input',
+    belowState
+  );
+  await screenshot('harness/.artifacts/wheel_below_flip.png');
+
+  // 4c. Clicking native .comment_icon control inside .reply-input immediately closes wheel
+  const hasCommentIconBtn = await evalJs(`Boolean(document.querySelector('.c-reply .reply-input .comment_icon a'))`);
+  if (hasCommentIconBtn) {
+    await evalJs(`document.querySelector('.c-reply .reply-input .comment_icon a')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+    await sleep(180);
+    const wheelAfterIconClick = await evalJs(`Boolean(document.querySelector('.bb-sticker-wheel')?.classList.contains('bb-open'))`);
+    assert(wheelAfterIconClick === false, 'Clicking .comment_icon button inside .reply-input closes sticker wheel');
+  }
+
+  // 4d. Opening Quick Reply modal automatically closes sticker wheel
+  await evalJs(`(() => {
+    const ta = document.querySelector('.c-reply .reply-input textarea.content-edit');
+    if (ta) {
+      ta.blur();
+      ta.scrollIntoView({ block: 'center' });
+    }
+  })()`);
+  await sleep(150);
+  await realClick('.c-reply .reply-input textarea.content-edit', { scrollIntoView: false });
+  await sleep(320);
+  const wheelReopened = await evalJs(`Boolean(document.querySelector('.bb-sticker-wheel')?.classList.contains('bb-open'))`);
+  assert(wheelReopened === true, 'Wheel reopened before Quick Reply modal check');
+  const hasQrModal = await evalJs(`Boolean(document.querySelector('section.c-section.bb-reply-modal'))`);
+  if (hasQrModal) {
+    await evalJs(`document.querySelector('section.c-section.bb-reply-modal')?.classList.add('bb-open')`);
+    await sleep(220);
+    const wheelAfterQrOpen = await evalJs(`Boolean(document.querySelector('.bb-sticker-wheel')?.classList.contains('bb-open'))`);
+    assert(wheelAfterQrOpen === false, 'Opening Quick Reply modal automatically closes sticker wheel');
+    await evalJs(`document.querySelector('section.c-section.bb-reply-modal')?.classList.remove('bb-open')`);
+    await sleep(150);
+  } else {
+    await realKey('Escape');
+    await sleep(150);
+  }
+
+  // 4e. Mirror timestamp sync uses authoritative META_KEY.updatedAt without fabricating Date.now()
+  const explicitTs = Date.now() - 12000;
+  await evalJs(`localStorage.removeItem('bb_favorite_stickers_mirror_v1')`);
+  await evalExt(`new Promise((resolve) => {
+    chrome.storage.local.set({
+      bb_favorite_stickers_v1: [{ sticker_group: 1, sticker_img: '01' }],
+      bb_favorite_stickers_meta_v1: { updatedAt: ${explicitTs} }
+    }, () => resolve(true));
+  })`);
+  await sleep(250);
+  const syncedMirrorTs = await evalJs(`(() => {
+    try { return JSON.parse(localStorage.getItem('bb_favorite_stickers_mirror_v1') || 'null')?.updatedAt ?? null; }
+    catch (_) { return null; }
+  })()`);
+  assert(
+    syncedMirrorTs === explicitTs,
+    'storage.onChanged mirror sync preserves exact META_KEY.updatedAt instead of fabricating Date.now()',
+    { explicitTs, syncedMirrorTs }
+  );
+  // Restore seeded 30 favorites for preview card test
+  await evalExt(`new Promise((resolve) => {
+    const packs = [1, 2, 3, 4, 5, 6];
+    const favs = [];
+    for (let i = 0; i < 30; i++) {
+      const g = packs[i % packs.length];
+      const s = String((Math.floor(i / packs.length) % 8) + 1).padStart(2, '0');
+      favs.push({ sticker_group: g, sticker_img: s });
+    }
+    chrome.storage.local.set({
+      bb_favorite_stickers_v1: favs,
+      bb_favorite_stickers_meta_v1: { updatedAt: Date.now() }
+    }, () => resolve(true));
+  })`);
+  await sleep(200);
+
   // 5. Real Quick Preview Card (bb:open-reply-wall) -> Compact Arc Wheel (5 visible: 2L + C + 2R)
   await evalJs(`window.dispatchEvent(new CustomEvent('bb:open-reply-wall', {
     detail: {
