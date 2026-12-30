@@ -6,7 +6,10 @@
   const STORAGE_KEY = 'bb_auto_pager';
   const MY_POSTS_LAST_FLOOR_KEY = 'bb_my_posts_last_floor';
   const SLIDE_TO_SEND_KEY = 'bb_slide_to_send';
+  const POST_COOLDOWN_KEY = 'bb_quick_post_cooldown_v1';
+  const POST_COOLDOWN_MS = 60_000;
   const SLIDE_CONFIRM_MS = 500;
+  const SLIDE_ERROR_MS = 1200;
   const SLIDE_TRIGGER_RATIO = 0.92;
   const SLIDE_CANCEL_RATIO = 0.75;
   const MAX_GAP_PAGES_AFTER_POST = 5;
@@ -252,7 +255,7 @@
       const statusEl = track.querySelector('.bb-slide-send__status');
 
       let enabled = false;
-      let state = 'idle'; // 'idle' | 'dragging' | 'confirming' | 'ready' | 'confirmed' | 'submitting'
+      let state = 'idle'; // 'idle' | 'cooldown' | 'dragging' | 'confirming' | 'ready' | 'confirmed' | 'submitting' | 'error'
       let activePointerId = null;
       let activeKeyHold = null;
       let startClientX = 0;
@@ -260,6 +263,37 @@
       let currentX = 0;
       let confirmTimer = null;
       let snapTimer = null;
+      let errorTimer = null;
+      let cooldownTimer = null;
+
+      function readCooldownUntil() {
+        try {
+          const raw = localStorage.getItem(POST_COOLDOWN_KEY);
+          if (!raw) return 0;
+          const parsed = JSON.parse(raw);
+          const until = Number(parsed?.until) || 0;
+          const uid = typeof parsed?.uid === 'string' ? parsed.uid : '';
+          if (uid && myUserId && uid.toLowerCase() !== myUserId.toLowerCase()) return 0;
+          return until > Date.now() ? until : 0;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      function getRemainingCooldownSec() {
+        const until = readCooldownUntil();
+        if (!until) return 0;
+        const diff = until - Date.now();
+        return diff > 0 ? Math.ceil(diff / 1000) : 0;
+      }
+
+      function formatInlineError(rawMsg) {
+        const clean = String(rawMsg || '發文失敗').replace(/\s+/g, ' ').trim();
+        if (!clean) return '發文失敗';
+        if (clean.includes('1分鐘內無法連續發文')) return '1分鐘內無法連續發文';
+        const stripped = clean.replace(/^發表失敗[，,：:\s]*/, '').trim();
+        return stripped || clean;
+      }
 
       function getMaxTravel() {
         const trackW = track.clientWidth || 202;
@@ -291,15 +325,59 @@
         }
       }
 
+      function clearErrorTimer() {
+        if (errorTimer) {
+          clearTimeout(errorTimer);
+          errorTimer = null;
+        }
+      }
+
+      function clearCooldownTimer() {
+        if (cooldownTimer) {
+          clearTimeout(cooldownTimer);
+          cooldownTimer = null;
+        }
+      }
+
       function setState(nextState, statusText = '') {
         state = nextState;
         track.dataset.state = nextState;
         if (statusEl) statusEl.textContent = statusText;
       }
 
+      function syncCooldown() {
+        clearCooldownTimer();
+        if (!enabled) return;
+        const remSec = getRemainingCooldownSec();
+        if (remSec <= 0) {
+          if (state === 'cooldown') {
+            track.removeAttribute('title');
+            setState('idle', '');
+          }
+          return;
+        }
+
+        // Only take over visual state when idle or already ticking in cooldown
+        if (state === 'idle' || state === 'cooldown') {
+          applyProgress(0);
+          track.title = `巴哈發文冷卻中，剩餘 ${remSec} 秒`;
+          setState('cooldown', `冷卻中 ${remSec}s`);
+        }
+
+        const until = readCooldownUntil();
+        const msToNextSec = Math.max(120, ((until - Date.now()) % 1000) || 1000);
+        cooldownTimer = setTimeout(() => {
+          cooldownTimer = null;
+          syncCooldown();
+        }, msToNextSec + 20);
+      }
+
       function reset({ animate = true } = {}) {
         clearConfirmTimer();
         clearSnapTimer();
+        clearErrorTimer();
+        track.classList.remove('bb-slide-confirm-anim', 'bb-slide-error-shake');
+        track.removeAttribute('title');
         activePointerId = null;
         activeKeyHold = null;
         if (animate) {
@@ -313,6 +391,42 @@
         }
         applyProgress(0);
         setState('idle', '');
+        syncCooldown();
+      }
+
+      function showError(rawMessage, { durationMs = SLIDE_ERROR_MS } = {}) {
+        clearConfirmTimer();
+        clearSnapTimer();
+        clearErrorTimer();
+        activePointerId = null;
+        activeKeyHold = null;
+        track.classList.remove('bb-slide-confirm-anim');
+
+        const fullMsg = String(rawMessage || '發文失敗').replace(/\s+/g, ' ').trim();
+        const displayMsg = formatInlineError(fullMsg);
+
+        track.dataset.snapping = '1';
+        snapTimer = setTimeout(() => {
+          delete track.dataset.snapping;
+          snapTimer = null;
+        }, 280);
+        applyProgress(0);
+        track.title = fullMsg;
+        setState('error', displayMsg);
+
+        // Retrigger shake animation cleanly
+        track.classList.remove('bb-slide-error-shake');
+        void track.offsetWidth;
+        track.classList.add('bb-slide-error-shake');
+
+        errorTimer = setTimeout(() => {
+          errorTimer = null;
+          track.classList.remove('bb-slide-error-shake');
+          if (state !== 'error') return;
+          track.removeAttribute('title');
+          setState('idle', '');
+          syncCooldown();
+        }, durationMs);
       }
 
       function commitSend() {
@@ -322,9 +436,16 @@
           reset({ animate: false });
           return;
         }
+        const remSec = getRemainingCooldownSec();
+        if (remSec > 0) {
+          showError(`冷卻中，請等 ${remSec} 秒`);
+          return;
+        }
         applyProgress(getMaxTravel());
         setState('confirmed', '已確認');
-        window.dispatchEvent(new CustomEvent('bb:quick-post-direct', { detail: { bsn: bsnFromBtn } }));
+        window.dispatchEvent(
+          new CustomEvent('bb:quick-post-direct', { detail: { bsn: bsnFromBtn, inlineError: true } })
+        );
       }
 
       function startConfirmCountdown() {
@@ -364,15 +485,19 @@
         nativeSendBtn.classList.toggle('bb-slide-send-hidden', enabled);
         track.hidden = !enabled;
         if (!enabled) {
-          track.classList.remove('bb-slide-confirm-anim');
+          clearCooldownTimer();
+          track.classList.remove('bb-slide-confirm-anim', 'bb-slide-error-shake');
           reset({ animate: false });
+        } else {
+          syncCooldown();
         }
       }
 
       function setSubmitting(submitting) {
         if (submitting) {
           clearConfirmTimer();
-          track.classList.remove('bb-slide-confirm-anim');
+          clearErrorTimer();
+          track.classList.remove('bb-slide-confirm-anim', 'bb-slide-error-shake');
           applyProgress(getMaxTravel());
           setState('submitting', '送出中…');
         } else if (state === 'submitting' || state === 'confirmed') {
@@ -385,6 +510,13 @@
         if (!enabled || state === 'submitting' || state === 'confirmed') return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
 
+        const remSec = getRemainingCooldownSec();
+        if (remSec > 0) {
+          e.preventDefault();
+          showError(`冷卻中，請等 ${remSec} 秒`);
+          return;
+        }
+
         // Only start dragging from the thumb (prevents accidental clicks on the right side of the track)
         const thumbRect = thumb.getBoundingClientRect();
         const hitPadding = 10;
@@ -396,7 +528,10 @@
         if (!inThumb) return;
 
         e.preventDefault();
+        clearErrorTimer();
         clearSnapTimer();
+        track.classList.remove('bb-slide-error-shake');
+        track.removeAttribute('title');
         delete track.dataset.snapping;
         activePointerId = e.pointerId;
         startClientX = e.clientX;
@@ -457,7 +592,14 @@
         if (!enabled || state === 'submitting' || state === 'confirmed') return;
         if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
           e.preventDefault();
-          if (state === 'idle' && !e.repeat) {
+          const remSec = getRemainingCooldownSec();
+          if (remSec > 0) {
+            if (!e.repeat) showError(`冷卻中，請等 ${remSec} 秒`);
+            return;
+          }
+          if ((state === 'idle' || state === 'error') && !e.repeat) {
+            clearErrorTimer();
+            track.classList.remove('bb-slide-error-shake');
             activeKeyHold = e.key;
             startConfirmCountdown();
           }
@@ -490,10 +632,19 @@
         }
       });
 
+      window.addEventListener('storage', (e) => {
+        if (e.key === POST_COOLDOWN_KEY) {
+          syncCooldown();
+        }
+      });
+
       return {
         setEnabled,
         setSubmitting,
+        showError,
+        syncCooldown,
         reset,
+        isEnabled: () => enabled,
         isConfirming: () => state === 'confirming' || state === 'ready',
         cancelConfirm: () => {
           if (state === 'confirming' || state === 'dragging' || state === 'ready') {
@@ -569,6 +720,7 @@
       replySection.classList.add('bb-open');
       document.body.classList.add('bb-reply-modal-open');
       bindIframeControls();
+      slideToSendCtrl?.syncCooldown();
       clearTimeout(focusRetryTimer);
       requestAnimationFrame(() => {
         focusEditor();
@@ -685,20 +837,46 @@
       iframe.addEventListener('load', bindIframeControls);
     }
 
+    function recordPostCooldown(durationMs = POST_COOLDOWN_MS) {
+      try {
+        localStorage.setItem(
+          POST_COOLDOWN_KEY,
+          JSON.stringify({ uid: myUserId || '', until: Date.now() + durationMs })
+        );
+      } catch (_) {}
+      slideToSendCtrl?.syncCooldown();
+    }
+
     // React to no-reload posting lifecycle events from page-bridge.js
     window.addEventListener('bb:post-submitting', () => {
       setSubmittingState(true);
     });
 
-    window.addEventListener('bb:post-failed', () => {
-      setSubmittingState(false);
+    window.addEventListener('bb:post-failed', (event) => {
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.value = originalSendLabel;
+        sendBtn.classList.remove('bb-submitting');
+      }
+      const detail = event?.detail || {};
+      if (detail.inlineError && slideToSendCtrl?.isEnabled?.()) {
+        slideToSendCtrl.showError(detail.message || '發文失敗');
+      } else {
+        slideToSendCtrl?.setSubmitting(false);
+      }
     });
 
-    window.addEventListener('bb:post-validation-failed', () => {
-      slideToSendCtrl?.reset({ animate: true });
+    window.addEventListener('bb:post-validation-failed', (event) => {
+      const detail = event?.detail || {};
+      if (detail.inlineError && detail.message && slideToSendCtrl?.isEnabled?.()) {
+        slideToSendCtrl.showError(detail.message);
+      } else {
+        slideToSendCtrl?.reset({ animate: true });
+      }
     });
 
     window.addEventListener('bb:post-succeeded', () => {
+      recordPostCooldown(POST_COOLDOWN_MS);
       setSubmittingState(false);
       closeModal();
       triggerBtn.classList.remove('bb-has-draft');
