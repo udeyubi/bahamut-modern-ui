@@ -1393,11 +1393,16 @@ html.bb-ad-hide-native-comment-btns .reply-input:has(.bb-drawer-comment-btn):has
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
 
+.bb-sticker-wheel.is-below {
+  transform: translateY(-10px) scale(0.96);
+}
+
 .bb-sticker-wheel[hidden] {
   display: none !important;
 }
 
-.bb-sticker-wheel.bb-open {
+.bb-sticker-wheel.bb-open,
+.bb-sticker-wheel.is-below.bb-open {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
@@ -1467,6 +1472,11 @@ html.bb-ad-hide-native-comment-btns .reply-input:has(.bb-drawer-comment-btn):has
   transform: translateY(-4px) scale(1.1);
   border-color: #117e96;
   box-shadow: 0 10px 26px rgba(17, 126, 150, 0.3), 0 0 0 2px rgba(17, 126, 150, 0.18);
+}
+
+.bb-sticker-wheel.is-below .bb-sw-item:hover .bb-sw-item-inner,
+.bb-sticker-wheel.is-below .bb-sw-item:focus-visible .bb-sw-item-inner {
+  transform: translateY(0) scale(1.1);
 }
 
 html[data-theme="dark"] .bb-sw-item-inner {

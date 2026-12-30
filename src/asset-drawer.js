@@ -2222,9 +2222,42 @@
         Math.max(marginX, centerX - stageW / 2)
       )
     );
-    const gapAbove = wheelProfile.mode === 'wide' ? 6 : 4;
-    const clampedTop = Math.round(Math.max(8, rect.top - stageH - gapAbove));
+    const marginY = 8;
+    let minTop = marginY;
+    if (!dialogBackdrop) {
+      const mainNav = document.querySelector('.main-nav');
+      if (mainNav) {
+        const cs = getComputedStyle(mainNav);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden') {
+          const navRect = mainNav.getBoundingClientRect();
+          if (navRect.height > 0 && navRect.bottom > 0 && navRect.top < window.innerHeight && navRect.bottom <= 120) {
+            minTop = Math.max(marginY, Math.ceil(navRect.bottom) + 4);
+          }
+        }
+      }
+    }
 
+    const gapAbove = wheelProfile.mode === 'wide' ? 6 : 4;
+    const gapBelow = wheelProfile.mode === 'wide' ? 8 : 6;
+    const idealAboveTop = rect.top - stageH - gapAbove;
+    const idealBelowTop = rect.bottom + gapBelow;
+    const maxBottomTop = window.innerHeight - stageH - marginY;
+    const spaceAbove = rect.top - minTop;
+    const spaceBelow = window.innerHeight - rect.bottom;
+
+    let placedBelow = false;
+    let clampedTop;
+    if (idealAboveTop >= minTop) {
+      clampedTop = Math.round(idealAboveTop);
+    } else if (idealBelowTop + stageH <= window.innerHeight - marginY || spaceBelow > spaceAbove) {
+      placedBelow = true;
+      clampedTop = Math.round(Math.max(minTop, Math.min(maxBottomTop, idealBelowTop)));
+    } else {
+      clampedTop = Math.round(minTop);
+    }
+
+    wheelEl.classList.toggle('is-below', placedBelow);
+    wheelEl.dataset.swPlacement = placedBelow ? 'below' : 'above';
     wheelEl.style.left = `${clampedLeft}px`;
     wheelEl.style.top = `${clampedTop}px`;
   }
@@ -2319,7 +2352,8 @@
     wheelAnchorEl = null;
     wheelHoveredName = '';
     if (wheelEl) {
-      wheelEl.classList.remove('bb-open', 'is-dragging');
+      wheelEl.classList.remove('bb-open', 'is-dragging', 'is-below');
+      delete wheelEl.dataset.swPlacement;
       wheelEl.hidden = true;
     }
   }
