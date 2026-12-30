@@ -246,6 +246,20 @@
     }
   }
 
+  function syncLocalMirrorFromChange(mirrorKey, value, metaChange) {
+    const existingMirror = readLocalMirror(mirrorKey);
+    const metaTs = Number(metaChange?.newValue?.updatedAt) || 0;
+    if (metaTs > 0) {
+      if (!existingMirror || metaTs >= existingMirror.updatedAt) {
+        writeLocalMirror(mirrorKey, value, metaTs);
+      }
+      return;
+    }
+    if (!existingMirror) {
+      writeLocalMirror(mirrorKey, value, 0);
+    }
+  }
+
   function reconcileMirroredValue(storageRes, primaryKey, metaKey, mirrorKey, sanitize) {
     const hasPrimary =
       storageRes &&
@@ -273,7 +287,7 @@
     if (hasPrimary) {
       const value = sanitize(storageRes[primaryKey]);
       if (!mirror || primaryUpdatedAt > mirror.updatedAt) {
-        writeLocalMirror(mirrorKey, value, primaryUpdatedAt || Date.now());
+        writeLocalMirror(mirrorKey, value, primaryUpdatedAt);
       }
       return value;
     }
@@ -1845,7 +1859,7 @@
 
   function getFavoriteWheelItems() {
     let list = favoriteStickersCache;
-    if (Array.isArray(stickerAllPacks) && stickerAllPacks.length > 0) {
+    if (Array.isArray(stickerAllPacks)) {
       const validIds = new Set(stickerAllPacks.map((p) => String(p.id)));
       list = list.filter((r) => validIds.has(String(r.sticker_group)));
     }
@@ -2051,6 +2065,7 @@
   let wheelDragStartX = 0;
   let wheelDragStartPos = 0;
   let wheelDragMoved = false;
+  let wheelWindowListenersBound = false;
 
   function ensureStickerWheel() {
     if (wheelEl && wheelEl.isConnected) return wheelEl;
@@ -2121,38 +2136,41 @@
       wheelDragStartX = e.clientX;
       wheelDragStartPos = wheelTargetPos;
     });
-    window.addEventListener('pointermove', (e) => {
-      if (!wheelDragActive || !wheelOpen) return;
-      const dx = e.clientX - wheelDragStartX;
-      if (!wheelDragMoved && Math.abs(dx) >= 8) {
-        wheelDragMoved = true;
-        wheelEl?.classList.add('is-dragging');
-      }
-      if (wheelDragMoved) {
-        const pxPerSlot = wheelProfile.mode === 'wide' ? 84 : 74;
-        const maxPos = Math.max(0, wheelItems.length - 1);
-        wheelTargetPos = Math.min(maxPos, Math.max(0, wheelDragStartPos - dx / pxPerSlot));
-        ensureWheelLoadedForTarget();
-        updateWheelMetaBar();
-        scheduleWheelAnimation();
-      }
-    });
-    const endDrag = () => {
-      if (!wheelDragActive) return;
-      wheelDragActive = false;
-      wheelEl?.classList.remove('is-dragging');
-      if (wheelDragMoved) {
-        wheelTargetPos = Math.round(wheelTargetPos);
-        ensureWheelLoadedForTarget();
-        updateWheelMetaBar();
-        scheduleWheelAnimation();
-        setTimeout(() => {
-          wheelDragMoved = false;
-        }, 40);
-      }
-    };
-    window.addEventListener('pointerup', endDrag);
-    window.addEventListener('pointercancel', endDrag);
+    if (!wheelWindowListenersBound) {
+      wheelWindowListenersBound = true;
+      window.addEventListener('pointermove', (e) => {
+        if (!wheelDragActive || !wheelOpen) return;
+        const dx = e.clientX - wheelDragStartX;
+        if (!wheelDragMoved && Math.abs(dx) >= 8) {
+          wheelDragMoved = true;
+          wheelEl?.classList.add('is-dragging');
+        }
+        if (wheelDragMoved) {
+          const pxPerSlot = wheelProfile.mode === 'wide' ? 84 : 74;
+          const maxPos = Math.max(0, wheelItems.length - 1);
+          wheelTargetPos = Math.min(maxPos, Math.max(0, wheelDragStartPos - dx / pxPerSlot));
+          ensureWheelLoadedForTarget();
+          updateWheelMetaBar();
+          scheduleWheelAnimation();
+        }
+      });
+      const endDrag = () => {
+        if (!wheelDragActive) return;
+        wheelDragActive = false;
+        wheelEl?.classList.remove('is-dragging');
+        if (wheelDragMoved) {
+          wheelTargetPos = Math.round(wheelTargetPos);
+          ensureWheelLoadedForTarget();
+          updateWheelMetaBar();
+          scheduleWheelAnimation();
+          setTimeout(() => {
+            wheelDragMoved = false;
+          }, 40);
+        }
+      };
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+    }
 
     document.body.appendChild(el);
     wheelEl = el;
@@ -2603,20 +2621,31 @@
           void historyStore?.load?.().catch(() => {});
         }
       }
-      if (changes[TEMPLATES_KEY] && changes[TEMPLATES_KEY].newValue !== undefined && templatesLoaded) {
-        templatesList = sanitizeTemplates(changes[TEMPLATES_KEY].newValue);
-        writeLocalMirror(TEMPLATES_MIRROR_KEY, templatesList, Date.now());
-        if (isOpen && activeTab === 'templates') renderTemplates();
+      if (changes[TEMPLATES_KEY] && changes[TEMPLATES_KEY].newValue !== undefined) {
+        const nextTemplates = sanitizeTemplates(changes[TEMPLATES_KEY].newValue);
+        syncLocalMirrorFromChange(TEMPLATES_MIRROR_KEY, nextTemplates, changes[TEMPLATES_META_KEY]);
+        if (templatesLoaded) {
+          templatesList = nextTemplates;
+          if (isOpen && activeTab === 'templates') renderTemplates();
+        }
       }
       if (changes[EXTENDED_RECENT_KEY] && changes[EXTENDED_RECENT_KEY].newValue !== undefined) {
         recentStickersCache = sanitizeRecentList(changes[EXTENDED_RECENT_KEY].newValue);
-        writeLocalMirror(EXTENDED_RECENT_MIRROR_KEY, recentStickersCache, Date.now());
+        syncLocalMirrorFromChange(
+          EXTENDED_RECENT_MIRROR_KEY,
+          recentStickersCache,
+          changes[EXTENDED_RECENT_META_KEY]
+        );
         // Defer re-rendering the open "最近使用" grid so stickers do not jump under the user's cursor while clicking
         recentGridDirty = true;
       }
       if (changes[FAVORITE_STICKERS_KEY] && changes[FAVORITE_STICKERS_KEY].newValue !== undefined) {
         const changed = setFavoriteStickersCache(changes[FAVORITE_STICKERS_KEY].newValue);
-        writeLocalMirror(FAVORITE_STICKERS_MIRROR_KEY, favoriteStickersCache, Date.now());
+        syncLocalMirrorFromChange(
+          FAVORITE_STICKERS_MIRROR_KEY,
+          favoriteStickersCache,
+          changes[FAVORITE_STICKERS_META_KEY]
+        );
         if (changed) {
           if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
             renderSelectedStickerPack({ preserveScroll: true });
@@ -2628,7 +2657,11 @@
       }
       if (changes[STICKER_NAMES_KEY] && changes[STICKER_NAMES_KEY].newValue !== undefined) {
         stickerNamesMap = sanitizeStickerNames(changes[STICKER_NAMES_KEY].newValue);
-        writeLocalMirror(STICKER_NAMES_MIRROR_KEY, stickerNamesMap, Date.now());
+        syncLocalMirrorFromChange(
+          STICKER_NAMES_MIRROR_KEY,
+          stickerNamesMap,
+          changes[STICKER_NAMES_META_KEY]
+        );
         if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
           renderSelectedStickerPack();
         }
