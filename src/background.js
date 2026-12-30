@@ -47,6 +47,16 @@ const CONTENT_SCRIPTS = [
     runAt: 'document_start'
   },
   {
+    id: 'bb-ambient-effect-js',
+    matches: [
+      'https://forum.gamer.com.tw/B.php*',
+      'https://forum.gamer.com.tw/C.php*',
+      'https://forum.gamer.com.tw/Co.php*'
+    ],
+    js: ['src/ambient-effect-core.js', 'src/ambient-effect.js'],
+    runAt: 'document_end'
+  },
+  {
     id: 'bb-post-card-shared-css',
     matches: [
       'https://forum.gamer.com.tw/B.php*',

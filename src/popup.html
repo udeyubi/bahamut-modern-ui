@@ -458,6 +458,143 @@
             </label>
           </div>
         </section>
+
+        <section class="bb-card" id="ambientEffectSection">
+          <div class="bb-card-head bb-bg-head">
+            <span>畫面動態特效</span>
+            <span class="bb-bg-current-badge" id="ambientCurrentLabel">未啟用</span>
+          </div>
+
+          <label class="bb-row" for="ambientEnabledToggle">
+            <div class="bb-row-text">
+              <div class="bb-row-title">啟用畫面蓋板特效</div>
+              <div class="bb-row-desc">於哈啦區列表與文章頁疊加飄雪、楓葉或細雨動態效果</div>
+            </div>
+            <span class="bb-switch">
+              <input type="checkbox" id="ambientEnabledToggle" />
+              <span class="bb-switch-track"></span>
+            </span>
+          </label>
+
+          <div class="bb-blk-sub" id="ambientSubSettings" hidden>
+            <div class="bb-ambient-picker-block">
+              <div class="bb-ambient-picker-label">特效類型</div>
+              <div class="bb-ambient-grid" id="ambientEffectGrid" role="radiogroup" aria-label="特效類型">
+                <button
+                  type="button"
+                  class="bb-ambient-chip is-active"
+                  role="radio"
+                  aria-checked="true"
+                  data-ambient-effect="snow"
+                >
+                  <span class="bb-ambient-chip-icon is-snow" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"></path>
+                      <path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5M4.5 9.5L7 12l-2.5 2.5M19.5 9.5L17 12l2.5 2.5"></path>
+                    </svg>
+                  </span>
+                  <span class="bb-ambient-chip-name">飄雪</span>
+                </button>
+                <button
+                  type="button"
+                  class="bb-ambient-chip"
+                  role="radio"
+                  aria-checked="false"
+                  data-ambient-effect="maple"
+                >
+                  <span class="bb-ambient-chip-icon is-maple" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 2.2l2.1 4.2 3.1-1.6-.9 3.6 3.9-.3-2.6 3.1 2.2 1.8-3.8 1.4.8 2.4-3.6-1.1-.4 1.8c0 .5.3 1.8.8 3.2l-1.5.5c-.5-1.3-.8-2.6-.9-3.7l-.4-1.8-3.6 1.1.8-2.4-3.8-1.4 2.2-1.8-2.6-3.1 3.9.3-.9-3.6 3.1 1.6L12 2.2z"></path>
+                    </svg>
+                  </span>
+                  <span class="bb-ambient-chip-name">楓葉</span>
+                </button>
+                <button
+                  type="button"
+                  class="bb-ambient-chip"
+                  role="radio"
+                  aria-checked="false"
+                  data-ambient-effect="rain"
+                >
+                  <span class="bb-ambient-chip-icon is-rain" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M7 15l-2 5M12 13l-2.2 6.2M17 15l-2 5"></path>
+                      <path d="M6.5 11.5A3.5 3.5 0 0 1 7.2 4.6a5 5 0 0 1 9.5 1.1A3.2 3.2 0 0 1 17.5 12H6.5z"></path>
+                    </svg>
+                  </span>
+                  <span class="bb-ambient-chip-name">細雨</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="ambientLayerSelect">
+                <div class="bb-row-title">顯示層級</div>
+              </label>
+              <select class="bb-select" id="ambientLayerSelect">
+                <option value="front" selected>前景蓋板（文章上方）</option>
+                <option value="back">卡片後方（不擋文字）</option>
+              </select>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="ambientDensityInput">
+                <div class="bb-row-title">粒子密度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="ambientDensityInput"
+                  min="20"
+                  max="100"
+                  step="10"
+                  value="60"
+                  aria-label="粒子密度"
+                />
+                <span class="bb-sound-volume-val" id="ambientDensityVal">60%</span>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="ambientSpeedInput">
+                <div class="bb-row-title">飄落速度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="ambientSpeedInput"
+                  min="50"
+                  max="200"
+                  step="10"
+                  value="100"
+                  aria-label="飄落速度"
+                />
+                <span class="bb-sound-volume-val" id="ambientSpeedVal">1.0x</span>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="ambientOpacityInput">
+                <div class="bb-row-title">特效透明度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="ambientOpacityInput"
+                  min="20"
+                  max="100"
+                  step="5"
+                  value="75"
+                  aria-label="特效透明度"
+                />
+                <span class="bb-sound-volume-val" id="ambientOpacityVal">75%</span>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
 
       <!-- Tab Panel 3: Blacklist Detector -->
@@ -735,6 +872,7 @@
   <script src="blacklist-core.js"></script>
   <script src="image-uploader-core.js"></script>
   <script src="bg-pattern-core.js"></script>
+  <script src="ambient-effect-core.js"></script>
   <script src="popup.js"></script>
   <script src="update-checker.js"></script>
 </body>

@@ -3,6 +3,7 @@
 const BLK_CORE = globalThis.BahaBlacklistCore;
 const IMG_CORE = globalThis.BahaImageUploaderCore;
 const BG_CORE = globalThis.BahaBgPatternCore;
+const AMBIENT_CORE = globalThis.BahaAmbientEffectCore;
 
 const KEYS = {
   enabled: 'bb_enabled',
@@ -130,6 +131,18 @@ const bgCardOpacityInput = document.getElementById('bgCardOpacityInput');
 const bgCardOpacityVal = document.getElementById('bgCardOpacityVal');
 const bgCardBlurToggle = document.getElementById('bgCardBlurToggle');
 const bgCustomStatus = document.getElementById('bgCustomStatus');
+const ambientEffectSection = document.getElementById('ambientEffectSection');
+const ambientCurrentLabel = document.getElementById('ambientCurrentLabel');
+const ambientEnabledToggle = document.getElementById('ambientEnabledToggle');
+const ambientSubSettings = document.getElementById('ambientSubSettings');
+const ambientEffectGrid = document.getElementById('ambientEffectGrid');
+const ambientLayerSelect = document.getElementById('ambientLayerSelect');
+const ambientDensityInput = document.getElementById('ambientDensityInput');
+const ambientDensityVal = document.getElementById('ambientDensityVal');
+const ambientSpeedInput = document.getElementById('ambientSpeedInput');
+const ambientSpeedVal = document.getElementById('ambientSpeedVal');
+const ambientOpacityInput = document.getElementById('ambientOpacityInput');
+const ambientOpacityVal = document.getElementById('ambientOpacityVal');
 const noticeSoundSection = document.getElementById('noticeSoundSection');
 const noticeSoundEnabledToggle = document.getElementById('noticeSoundEnabledToggle');
 const noticeSoundSubSettings = document.getElementById('noticeSoundSubSettings');
@@ -217,6 +230,9 @@ let bgSettings = BG_CORE
     };
 let bgGallerySnapshot = [];
 let bgStatusTimer = null;
+let ambientSettings = AMBIENT_CORE
+  ? { ...AMBIENT_CORE.DEFAULT_SETTINGS }
+  : { enabled: false, effect: 'snow', layer: 'front', density: 60, speed: 100, opacity: 75 };
 let soundSettings = { ...SOUND_DEFAULT_SETTINGS };
 let customSoundSnapshot = null;
 let soundStatusTimer = null;
@@ -277,10 +293,53 @@ tabButtons.forEach((btn, idx) => {
 function syncSubSettingsDisabled(enabled) {
   subSettingsSection?.classList.toggle('is-disabled', !enabled);
   bgPatternSection?.classList.toggle('is-disabled', !enabled);
+  ambientEffectSection?.classList.toggle('is-disabled', !enabled);
   noticeSoundSection?.classList.toggle('is-disabled', !enabled);
   blacklistSection?.classList.toggle('is-disabled', !enabled);
   uploaderSection?.classList.toggle('is-disabled', !enabled);
   assetDrawerSection?.classList.toggle('is-disabled', !enabled);
+}
+
+// ---------- Ambient Overlay Effect Settings ----------
+function renderAmbientSettings(nextSettings) {
+  if (!AMBIENT_CORE) return;
+  ambientSettings = AMBIENT_CORE.normalizeSettings(nextSettings);
+
+  if (ambientEnabledToggle) ambientEnabledToggle.checked = ambientSettings.enabled;
+  if (ambientSubSettings) ambientSubSettings.hidden = !ambientSettings.enabled;
+  if (ambientLayerSelect) ambientLayerSelect.value = ambientSettings.layer;
+  if (ambientDensityInput) ambientDensityInput.value = String(ambientSettings.density);
+  if (ambientDensityVal) ambientDensityVal.textContent = `${ambientSettings.density}%`;
+  if (ambientSpeedInput) ambientSpeedInput.value = String(ambientSettings.speed);
+  if (ambientSpeedVal) ambientSpeedVal.textContent = AMBIENT_CORE.formatSpeed(ambientSettings.speed);
+  if (ambientOpacityInput) ambientOpacityInput.value = String(ambientSettings.opacity);
+  if (ambientOpacityVal) ambientOpacityVal.textContent = `${ambientSettings.opacity}%`;
+
+  if (ambientEffectGrid) {
+    for (const chip of ambientEffectGrid.querySelectorAll('[data-ambient-effect]')) {
+      const isSelected = chip.dataset.ambientEffect === ambientSettings.effect;
+      chip.classList.toggle('is-active', isSelected);
+      chip.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+    }
+  }
+
+  if (ambientCurrentLabel) {
+    if (ambientSettings.enabled) {
+      const meta = AMBIENT_CORE.getEffectMeta(ambientSettings.effect);
+      ambientCurrentLabel.textContent = `${meta.emoji} ${meta.label}`;
+      ambientCurrentLabel.classList.add('is-active');
+    } else {
+      ambientCurrentLabel.textContent = '未啟用';
+      ambientCurrentLabel.classList.remove('is-active');
+    }
+  }
+}
+
+function saveAmbientSettings(patch) {
+  if (!AMBIENT_CORE) return;
+  const next = AMBIENT_CORE.normalizeSettings({ ...ambientSettings, ...patch });
+  renderAmbientSettings(next);
+  chrome.storage.sync.set({ [AMBIENT_CORE.SETTINGS_KEY]: next });
 }
 
 // ---------- Custom Background Image Settings ----------
@@ -1321,6 +1380,7 @@ chrome.storage.sync.get(
     [AD_SETTINGS_KEY]: AD_DEFAULT_SETTINGS,
     [SOUND_SETTINGS_KEY]: SOUND_DEFAULT_SETTINGS,
     ...(BG_CORE ? { [BG_CORE.SETTINGS_KEY]: BG_CORE.DEFAULT_SETTINGS } : {}),
+    ...(AMBIENT_CORE ? { [AMBIENT_CORE.SETTINGS_KEY]: AMBIENT_CORE.DEFAULT_SETTINGS } : {}),
     ...(IMG_CORE ? { [IMG_CORE.SETTINGS_KEY]: IMG_CORE.DEFAULT_SETTINGS } : {})
   },
   (res) => {
@@ -1337,6 +1397,9 @@ chrome.storage.sync.get(
     syncSubSettingsDisabled(initialEnabled);
     if (BG_CORE) {
       renderBgSettings(res[BG_CORE.SETTINGS_KEY]);
+    }
+    if (AMBIENT_CORE) {
+      renderAmbientSettings(res[AMBIENT_CORE.SETTINGS_KEY]);
     }
     renderSoundSettings(res[SOUND_SETTINGS_KEY]);
     renderBlacklistSettings(res[BLK_CORE.SETTINGS_KEY]);
@@ -1456,6 +1519,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
   if (areaName === 'sync' && BG_CORE && changes[BG_CORE.SETTINGS_KEY]) {
     renderBgSettings(changes[BG_CORE.SETTINGS_KEY].newValue);
+  }
+  if (areaName === 'sync' && AMBIENT_CORE && changes[AMBIENT_CORE.SETTINGS_KEY]) {
+    renderAmbientSettings(changes[AMBIENT_CORE.SETTINGS_KEY].newValue);
   }
   if (areaName === 'sync' && changes[SOUND_SETTINGS_KEY]) {
     renderSoundSettings(changes[SOUND_SETTINGS_KEY].newValue);
@@ -1577,6 +1643,45 @@ bgRotateIntervalRange?.addEventListener('change', () => {
 
 bgRotateShuffleToggle?.addEventListener('change', () => {
   saveBgSettings({ rotateShuffle: bgRotateShuffleToggle.checked });
+});
+
+ambientEnabledToggle?.addEventListener('change', () => {
+  saveAmbientSettings({ enabled: ambientEnabledToggle.checked });
+});
+
+ambientEffectGrid?.addEventListener('click', (e) => {
+  const chip = e.target?.closest?.('[data-ambient-effect]');
+  if (!chip) return;
+  saveAmbientSettings({ effect: chip.dataset.ambientEffect });
+});
+
+ambientLayerSelect?.addEventListener('change', () => {
+  saveAmbientSettings({ layer: ambientLayerSelect.value });
+});
+
+ambientDensityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(20, Math.round(Number(ambientDensityInput.value) || 60)));
+  if (ambientDensityVal) ambientDensityVal.textContent = `${val}%`;
+});
+ambientDensityInput?.addEventListener('change', () => {
+  saveAmbientSettings({ density: ambientDensityInput.value });
+});
+
+ambientSpeedInput?.addEventListener('input', () => {
+  if (!AMBIENT_CORE) return;
+  const val = Math.min(200, Math.max(50, Math.round(Number(ambientSpeedInput.value) || 100)));
+  if (ambientSpeedVal) ambientSpeedVal.textContent = AMBIENT_CORE.formatSpeed(val);
+});
+ambientSpeedInput?.addEventListener('change', () => {
+  saveAmbientSettings({ speed: ambientSpeedInput.value });
+});
+
+ambientOpacityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(20, Math.round(Number(ambientOpacityInput.value) || 75)));
+  if (ambientOpacityVal) ambientOpacityVal.textContent = `${val}%`;
+});
+ambientOpacityInput?.addEventListener('change', () => {
+  saveAmbientSettings({ opacity: ambientOpacityInput.value });
 });
 
 bgCustomFitSelect?.addEventListener('change', () => {
