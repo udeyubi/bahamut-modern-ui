@@ -15,6 +15,7 @@
     'meteors'
   ]);
   const LAYERS = Object.freeze(['front', 'back']);
+  const QUALITIES = Object.freeze(['standard', 'high']);
 
   const EFFECT_META = Object.freeze({
     snow: Object.freeze({
@@ -56,11 +57,12 @@
 
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
-    effect: 'snow',  // one of EFFECTS
-    layer: 'front',  // 'front' (z-index: 85) | 'back' (z-index: -1, above wallpaper / behind cards)
-    density: 60,     // 20..100
-    speed: 100,      // 50..200 (0.5x..2.0x)
-    opacity: 75      // 20..100
+    effect: 'snow',     // one of EFFECTS
+    quality: 'high',    // 'standard' (lightweight / classic) | 'high' (detailed sprites, lighting, bokeh)
+    layer: 'front',     // 'front' (z-index: 85) | 'back' (z-index: -1, above wallpaper / behind cards)
+    density: 60,        // 20..100
+    speed: 100,         // 50..200 (0.5x..2.0x)
+    opacity: 75         // 20..100
   });
 
   function clampInt(val, min, max, fallback) {
@@ -73,11 +75,12 @@
     const src = raw && typeof raw === 'object' ? raw : {};
     const enabled = Boolean(src.enabled);
     const effect = EFFECTS.includes(src.effect) ? src.effect : DEFAULT_SETTINGS.effect;
+    const quality = QUALITIES.includes(src.quality) ? src.quality : DEFAULT_SETTINGS.quality;
     const layer = LAYERS.includes(src.layer) ? src.layer : DEFAULT_SETTINGS.layer;
     const density = clampInt(src.density, 20, 100, DEFAULT_SETTINGS.density);
     const speed = clampInt(src.speed, 50, 200, DEFAULT_SETTINGS.speed);
     const opacity = clampInt(src.opacity, 20, 100, DEFAULT_SETTINGS.opacity);
-    return { enabled, effect, layer, density, speed, opacity };
+    return { enabled, effect, quality, layer, density, speed, opacity };
   }
 
   function formatSpeed(speed) {
@@ -97,6 +100,7 @@
     PLAYBACK_HINT_TTL_MS,
     EFFECTS,
     LAYERS,
+    QUALITIES,
     EFFECT_META,
     DEFAULT_SETTINGS,
     normalizeSettings,

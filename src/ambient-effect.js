@@ -7,9 +7,16 @@
 
   const CANVAS_ID = 'bb-ambient-canvas';
   const BOOT_CANVAS_ID = 'bb-ambient-boot';
-  const MAX_DPR = 1.5;
-  const TARGET_FRAME_MS = 1000 / 60; // Smooth 60 FPS cap (saves >55% GPU bandwidth on 144Hz+ displays)
   const MAX_DT_SEC = 0.05;
+
+  function getTargetDprCap() {
+    return settings.quality === 'standard' ? 1 : 1.5;
+  }
+
+  function getTargetFrameMs() {
+    // High: smooth 60 FPS; Standard: battery-friendly 45 FPS
+    return settings.quality === 'standard' ? 1000 / 45 : 1000 / 60;
+  }
 
   let settings = { ...CORE.DEFAULT_SETTINGS };
   let canvas = null;
@@ -203,6 +210,7 @@
       viewW,
       viewH,
       isDark: isDarkTheme,
+      quality: settings.quality,
       seed: simSeed,
       effect: settings.effect,
       density: settings.density
@@ -216,7 +224,7 @@
   function buildWorkerSource() {
     return `'use strict';
 const createAmbientRenderer = ${RENDERER_FACTORY.toString()};
-const TARGET_FRAME_MS = ${TARGET_FRAME_MS.toFixed(4)};
+let targetFrameMs = 1000 / 60;
 let offCanvas = null;
 let ctx = null;
 let renderer = null;
@@ -249,7 +257,7 @@ function drawOnce(nowMs) {
 function tick(nowMs) {
   rafId = 0;
   if (!running) return;
-  if (!lastDrawMs || nowMs - lastDrawMs >= TARGET_FRAME_MS - 1.2) {
+  if (!lastDrawMs || nowMs - lastDrawMs >= targetFrameMs - 1.2) {
     drawOnce(nowMs);
   }
   rafId = requestAnimationFrame(tick);
@@ -287,6 +295,7 @@ self.onmessage = (e) => {
       }
       ctx.setTransform(msg.dpr, 0, 0, msg.dpr, 0, 0);
     }
+    targetFrameMs = Number(msg.targetFrameMs) || (1000 / 60);
     baseSimTime = Number(msg.baseSimTime) || 0;
     clockStartMs = Number(msg.clockStartMs) || Date.now();
     speedMul = (Number(msg.speed) || 100) / 100;
@@ -296,6 +305,7 @@ self.onmessage = (e) => {
         viewW: msg.viewW,
         viewH: msg.viewH,
         isDark: Boolean(msg.isDark),
+        quality: msg.quality || 'high',
         seed: msg.seed,
         effect: msg.effect,
         density: msg.density
@@ -332,7 +342,9 @@ self.onmessage = (e) => {
       viewW,
       viewH,
       dpr,
+      targetFrameMs: getTargetFrameMs(),
       isDark: isDarkTheme,
+      quality: settings.quality,
       seed: simSeed,
       effect: settings.effect,
       density: settings.density,
@@ -363,7 +375,7 @@ self.onmessage = (e) => {
     rafId = 0;
     if (!settings.enabled || !mainCtx || !mainRenderer || document.hidden || useWorker) return;
 
-    if (!lastDrawMs || nowMs - lastDrawMs >= TARGET_FRAME_MS - 1.2) {
+    if (!lastDrawMs || nowMs - lastDrawMs >= getTargetFrameMs() - 1.2) {
       const dt = lastFrameMs ? Math.min(MAX_DT_SEC, Math.max(0.001, (nowMs - lastFrameMs) / 1000)) : 0.016;
       lastFrameMs = nowMs;
       lastDrawMs = nowMs;
@@ -399,6 +411,7 @@ self.onmessage = (e) => {
     // 'back': z-index: -1 appended at end of body -> paints above #bb-bg-stage (prepended z-index: -1) and behind cards
     canvas.style.zIndex = settings.layer === 'back' ? '-1' : '85';
     canvas.dataset.effect = settings.effect;
+    canvas.dataset.quality = settings.quality;
     canvas.dataset.layer = settings.layer;
     canvas.dataset.renderer = useWorker ? 'worker' : 'main';
     if (simSeed) canvas.dataset.seed = String(simSeed);
@@ -413,7 +426,7 @@ self.onmessage = (e) => {
   function measureViewport() {
     viewW = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1280);
     viewH = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 720);
-    dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
+    dpr = Math.min(getTargetDprCap(), window.devicePixelRatio || 1);
   }
 
   function syncCanvasSizeAndRenderer() {
@@ -439,6 +452,7 @@ self.onmessage = (e) => {
       viewW,
       viewH,
       isDark: isDarkTheme,
+      quality: settings.quality,
       seed: simSeed,
       effect: settings.effect,
       density: settings.density
@@ -558,7 +572,9 @@ self.onmessage = (e) => {
               viewW,
               viewH,
               dpr,
+              targetFrameMs: getTargetFrameMs(),
               isDark: isDarkTheme,
+              quality: settings.quality,
               seed: simSeed,
               effect: settings.effect,
               density: settings.density,

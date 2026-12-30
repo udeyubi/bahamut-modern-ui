@@ -140,6 +140,7 @@ const ambientPreviewStage = document.getElementById('ambientPreviewStage');
 const ambientPreviewCanvas = document.getElementById('ambientPreviewCanvas');
 const ambientPreviewTag = document.getElementById('ambientPreviewTag');
 const ambientEffectGrid = document.getElementById('ambientEffectGrid');
+const ambientQualitySwitch = document.getElementById('ambientQualitySwitch');
 const ambientLayerSelect = document.getElementById('ambientLayerSelect');
 const ambientDensityInput = document.getElementById('ambientDensityInput');
 const ambientDensityVal = document.getElementById('ambientDensityVal');
@@ -236,7 +237,7 @@ let bgGallerySnapshot = [];
 let bgStatusTimer = null;
 let ambientSettings = AMBIENT_CORE
   ? { ...AMBIENT_CORE.DEFAULT_SETTINGS }
-  : { enabled: false, effect: 'snow', layer: 'front', density: 60, speed: 100, opacity: 75 };
+  : { enabled: false, effect: 'snow', quality: 'high', layer: 'front', density: 60, speed: 100, opacity: 75 };
 let ambientPreviewRenderer = null;
 let ambientPreviewCtx = null;
 let ambientPreviewRaf = 0;
@@ -359,15 +360,17 @@ function configureAmbientPreview() {
   }
 
   const meta = AMBIENT_CORE.getEffectMeta(ambientSettings.effect);
+  const qualityText = ambientSettings.quality === 'standard' ? '普通' : '高精細';
   ambientPreviewStage.style.background = meta.backdropDark;
   if (ambientPreviewTag) {
-    ambientPreviewTag.textContent = `${meta.label} · 即時預覽`;
+    ambientPreviewTag.textContent = `${meta.label} · ${qualityText}`;
   }
 
   ambientPreviewRenderer.configure({
     viewW: w,
     viewH: h,
     isDark: true,
+    quality: ambientSettings.quality,
     seed: 20261230,
     effect: ambientSettings.effect,
     density: ambientSettings.density
@@ -423,6 +426,14 @@ function renderAmbientSettings(nextSettings) {
       const isSelected = pill.dataset.ambientEffect === ambientSettings.effect;
       pill.classList.toggle('is-active', isSelected);
       pill.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+    }
+  }
+
+  if (ambientQualitySwitch) {
+    for (const btn of ambientQualitySwitch.querySelectorAll('[data-ambient-quality]')) {
+      const isSelected = btn.dataset.ambientQuality === ambientSettings.quality;
+      btn.classList.toggle('is-active', isSelected);
+      btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
     }
   }
 
@@ -1758,6 +1769,12 @@ ambientEffectGrid?.addEventListener('click', (e) => {
   const chip = e.target?.closest?.('[data-ambient-effect]');
   if (!chip) return;
   saveAmbientSettings({ effect: chip.dataset.ambientEffect });
+});
+
+ambientQualitySwitch?.addEventListener('click', (e) => {
+  const btn = e.target?.closest?.('[data-ambient-quality]');
+  if (!btn) return;
+  saveAmbientSettings({ quality: btn.dataset.ambientQuality });
 });
 
 ambientLayerSelect?.addEventListener('change', () => {

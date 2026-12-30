@@ -93,6 +93,19 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
 
   await screenshot('harness/.artifacts/verify_ambient_popup_v2_dark.png');
 
+  // Switch to Standard quality via real click & verify persistence, then back to High
+  await realClick('[data-ambient-quality="standard"]');
+  await sleep(220);
+  const afterStd = await evalJs(`(async () => {
+    const stored = await new Promise((resolve) => chrome.storage.sync.get({ bb_ambient_effect_settings: null }, resolve));
+    return {
+      activeQuality: document.querySelector('[data-ambient-quality].is-active')?.dataset?.ambientQuality,
+      tag: document.getElementById('ambientPreviewTag')?.textContent?.trim(),
+      stored: stored.bb_ambient_effect_settings
+    };
+  })()`);
+  assert(afterStd.activeQuality === 'standard' && afterStd.stored?.quality === 'standard', 'Quality switches to standard and persists', afterStd);
+
   // Switch to Sakura pill via real click & capture light popup theme too
   await realClick('[data-ambient-effect="sakura"]');
   await sleep(250);
@@ -117,9 +130,14 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   await sleep(550);
   const afterReload = await evalJs(`(() => ({
     checked: document.getElementById('ambientEnabledToggle')?.checked,
-    activePill: document.querySelector('.bb-ambient-pill.is-active')?.dataset?.ambientEffect
+    activePill: document.querySelector('.bb-ambient-pill.is-active')?.dataset?.ambientEffect,
+    activeQuality: document.querySelector('[data-ambient-quality].is-active')?.dataset?.ambientQuality
   }))()`);
-  assert(afterReload.checked === true && afterReload.activePill === 'sakura', 'Ambient settings persist across popup reload directly on Personalize tab', afterReload);
+  assert(
+    afterReload.checked === true && afterReload.activePill === 'sakura' && afterReload.activeQuality === 'standard',
+    'Ambient settings (including quality=standard) persist across popup reload directly on Personalize tab',
+    afterReload
+  );
 
   // Desktop viewport for C.php / B.php live rendering verification
   await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -154,6 +172,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
       zIndex: st.zIndex,
       pointerEvents: st.pointerEvents,
       effect: c.dataset.effect,
+      quality: c.dataset.quality,
       layer: c.dataset.layer,
       renderer: c.dataset.renderer,
       rendered: c.dataset.rendered,
@@ -163,18 +182,25 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
 
   // 3. Verify all 5 upgraded effects on dark C.php (OffscreenCanvas Worker active + boot canvas cleaned up)
   for (const eff of ['snow', 'maple', 'rain', 'sakura', 'meteors']) {
-    await setViaPopup({ enabled: true, effect: eff, layer: 'front', density: 70, speed: 100, opacity: 88 });
+    await setViaPopup({ enabled: true, effect: eff, quality: 'high', layer: 'front', density: 70, speed: 100, opacity: 88 });
     await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
     await sleep(550);
     const meta = await inspectCanvasMeta();
     const hasStaleBoot = await evalJs(`Boolean(document.getElementById('bb-ambient-boot'))`);
     assert(
-      meta.mounted && meta.effect === eff && meta.renderer === 'worker' && meta.rendered === '1' && !hasStaleBoot,
-      `${eff} mounts on OffscreenCanvas Worker and cleans up Frame-0 boot canvas`,
+      meta.mounted && meta.effect === eff && meta.quality === 'high' && meta.renderer === 'worker' && meta.rendered === '1' && !hasStaleBoot,
+      `${eff} (high) mounts on OffscreenCanvas Worker and cleans up Frame-0 boot canvas`,
       { meta, hasStaleBoot }
     );
     await screenshot(`harness/.artifacts/verify_ambient_v2_${eff}_dark.png`);
   }
+
+  // 3b. Verify Standard quality mode on live C.php
+  await setViaPopup({ enabled: true, effect: 'maple', quality: 'standard', layer: 'front', density: 70, speed: 100, opacity: 88 });
+  await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
+  await sleep(450);
+  const stdMeta = await inspectCanvasMeta();
+  assert(stdMeta.mounted && stdMeta.effect === 'maple' && stdMeta.quality === 'standard' && stdMeta.renderer === 'worker' && stdMeta.rendered === '1', 'Standard quality mode runs on Worker with dataset.quality=standard', stdMeta);
 
   // 5. Verify Cross-Page Continuity (C.php -> B.php preserves exact seed & advances simTime)
   const beforeNav = await evalJs(`(() => {
@@ -188,7 +214,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
       cacheEffect: cache?.effect || ''
     };
   })()`);
-  assert(Boolean(beforeNav.seed) && beforeNav.cacheEnabled && beforeNav.cacheEffect === 'meteors', 'Seed and settings cache ready before C->B navigation', beforeNav);
+  assert(Boolean(beforeNav.seed) && beforeNav.cacheEnabled && beforeNav.cacheEffect === 'maple', 'Seed and settings cache ready before C->B navigation', beforeNav);
 
   await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/B.php?bsn=60030' });
   await sleep(1200);
@@ -199,6 +225,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     return {
       mounted: Boolean(c),
       effect: c?.dataset?.effect || '',
+      quality: c?.dataset?.quality || '',
       renderer: c?.dataset?.renderer || '',
       rendered: c?.dataset?.rendered || '',
       seed: c?.dataset?.seed || '',
@@ -206,8 +233,8 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
   assert(
-    afterNavB.mounted && afterNavB.effect === 'meteors' && afterNavB.renderer === 'worker' && afterNavB.rendered === '1' && afterNavB.seed === beforeNav.seed,
-    'C.php -> B.php preserves exact seed and runs OffscreenCanvas Worker immediately',
+    afterNavB.mounted && afterNavB.effect === 'maple' && afterNavB.quality === 'standard' && afterNavB.renderer === 'worker' && afterNavB.rendered === '1' && afterNavB.seed === beforeNav.seed,
+    'C.php -> B.php preserves exact seed and quality=standard on OffscreenCanvas Worker immediately',
     { beforeNav, afterNavB }
   );
   assert(

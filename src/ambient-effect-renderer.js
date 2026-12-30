@@ -18,12 +18,13 @@
     let viewW = 1;
     let viewH = 1;
     let isDark = false;
+    let isHighQuality = true;
     let simSeed = 1;
     let activeEffect = '';
     let particles = [];
     let splashes = [];
     let spriteCache = Object.create(null);
-    let spriteCacheTheme = null;
+    let spriteCacheKey = '';
 
     function mulberry32(seed) {
       let a = seed >>> 0;
@@ -485,15 +486,154 @@
       }));
     }
 
+    // ---------- Standard (Lightweight) Sprite Builders ----------
+
+    function buildSnowSpritesStandard(dark) {
+      const powder = makeOffscreen(40);
+      const pctx = powder.getContext('2d');
+      const pg = pctx.createRadialGradient(20, 20, 1, 20, 20, 18);
+      if (dark) {
+        pg.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+        pg.addColorStop(0.5, 'rgba(232, 246, 255, 0.65)');
+        pg.addColorStop(1, 'rgba(200, 228, 252, 0)');
+      } else {
+        pg.addColorStop(0, 'rgba(244, 250, 255, 0.98)');
+        pg.addColorStop(0.45, 'rgba(154, 206, 242, 0.85)');
+        pg.addColorStop(1, 'rgba(92, 152, 204, 0)');
+      }
+      pctx.fillStyle = pg;
+      pctx.fillRect(0, 0, 40, 40);
+
+      const crystal = makeOffscreen(48);
+      const cctx = crystal.getContext('2d');
+      cctx.translate(24, 24);
+      cctx.lineCap = 'round';
+      const drawSimple = (stroke, w) => {
+        cctx.strokeStyle = stroke;
+        cctx.lineWidth = w;
+        for (let i = 0; i < 6; i++) {
+          cctx.save();
+          cctx.rotate((Math.PI / 3) * i);
+          cctx.beginPath();
+          cctx.moveTo(0, 0);
+          cctx.lineTo(0, -17);
+          cctx.moveTo(0, -9);
+          cctx.lineTo(-4.2, -13.2);
+          cctx.moveTo(0, -9);
+          cctx.lineTo(4.2, -13.2);
+          cctx.stroke();
+          cctx.restore();
+        }
+      };
+      if (dark) {
+        drawSimple('rgba(190, 226, 255, 0.30)', 3.2);
+        drawSimple('rgba(255, 255, 255, 0.94)', 1.5);
+      } else {
+        drawSimple('rgba(62, 126, 186, 0.82)', 3.2);
+        drawSimple('rgba(240, 248, 255, 0.92)', 1.3);
+      }
+      return { powder, bokeh: powder, dendrite: crystal, starPlate: crystal };
+    }
+
+    function buildMapleSpritesStandard(dark) {
+      const palettes = [
+        { base: '#b9221d', tip: '#ec5138', edge: dark ? 'rgba(255,175,140,0.28)' : 'rgba(122,22,18,0.26)' },
+        { base: '#c94318', tip: '#f57e36', edge: dark ? 'rgba(255,196,135,0.26)' : 'rgba(138,44,14,0.24)' },
+        { base: '#d46816', tip: '#f7a531', edge: dark ? 'rgba(255,212,140,0.24)' : 'rgba(145,74,14,0.24)' },
+        { base: '#c98817', tip: '#f2ca46', edge: dark ? 'rgba(255,228,150,0.24)' : 'rgba(138,94,14,0.24)' }
+      ];
+      return palettes.map((pal) => {
+        const c = makeOffscreen(72);
+        const mctx = c.getContext('2d');
+        mctx.translate(36, 39);
+        mctx.beginPath();
+        mctx.moveTo(0, 12);
+        mctx.quadraticCurveTo(6, 13, 13, 16);
+        mctx.quadraticCurveTo(11, 10, 16, 8);
+        mctx.quadraticCurveTo(14, 4, 26, 3);
+        mctx.quadraticCurveTo(21, -2, 25, -5);
+        mctx.quadraticCurveTo(17, -6, 19, -12);
+        mctx.quadraticCurveTo(12, -9, 9, -16);
+        mctx.quadraticCurveTo(6, -19, 0, -30);
+        mctx.quadraticCurveTo(-6, -19, -9, -16);
+        mctx.quadraticCurveTo(-12, -9, -19, -12);
+        mctx.quadraticCurveTo(-17, -6, -25, -5);
+        mctx.quadraticCurveTo(-21, -2, -26, 3);
+        mctx.quadraticCurveTo(-14, 4, -16, 8);
+        mctx.quadraticCurveTo(-11, 10, -13, 16);
+        mctx.quadraticCurveTo(-6, 13, 0, 12);
+        mctx.closePath();
+        const grad = mctx.createLinearGradient(0, 16, 0, -30);
+        grad.addColorStop(0, pal.base);
+        grad.addColorStop(1, pal.tip);
+        mctx.fillStyle = grad;
+        mctx.fill();
+        mctx.lineWidth = 1.2;
+        mctx.strokeStyle = pal.edge;
+        mctx.stroke();
+
+        mctx.beginPath();
+        mctx.moveTo(0, 11);
+        mctx.quadraticCurveTo(1.5, 20, 4, 27);
+        mctx.strokeStyle = pal.base;
+        mctx.lineWidth = 1.8;
+        mctx.lineCap = 'round';
+        mctx.stroke();
+        return { front: c, back: c };
+      });
+    }
+
+    function buildSakuraSpritesStandard(dark) {
+      const palettes = dark
+        ? [
+            { base: '#f06292', tip: '#fce4ec', edge: 'rgba(255, 224, 236, 0.36)' },
+            { base: '#ec82a8', tip: '#fff0f6', edge: 'rgba(255, 232, 242, 0.36)' },
+            { base: '#e57399', tip: '#ffd6e5', edge: 'rgba(255, 210, 228, 0.34)' }
+          ]
+        : [
+            { base: '#db4b7e', tip: '#f8a5c2', edge: 'rgba(182, 46, 94, 0.30)' },
+            { base: '#e66794', tip: '#fbc2d7', edge: 'rgba(190, 58, 106, 0.28)' },
+            { base: '#d95384', tip: '#f6b4cc', edge: 'rgba(174, 42, 90, 0.30)' }
+          ];
+      return palettes.map((pal) => {
+        const c = makeOffscreen(56);
+        const pctx = c.getContext('2d');
+        pctx.translate(28, 28);
+        pctx.beginPath();
+        pctx.moveTo(0, 19);
+        pctx.bezierCurveTo(14, 12, 18, -5, 10, -17);
+        pctx.quadraticCurveTo(5.5, -20, 2.8, -15);
+        pctx.lineTo(0, -11);
+        pctx.lineTo(-2.8, -15);
+        pctx.quadraticCurveTo(-5.5, -20, -10, -17);
+        pctx.bezierCurveTo(-18, -5, -14, 12, 0, 19);
+        pctx.closePath();
+        const grad = pctx.createLinearGradient(0, 19, 0, -19);
+        grad.addColorStop(0, pal.base);
+        grad.addColorStop(1, pal.tip);
+        pctx.fillStyle = grad;
+        pctx.fill();
+        pctx.lineWidth = 1.1;
+        pctx.strokeStyle = pal.edge;
+        pctx.stroke();
+        return { front: c, back: c };
+      });
+    }
+
     function getSprites(effect) {
-      if (spriteCacheTheme !== isDark) {
+      const cacheKey = `${isDark ? 'd' : 'l'}_${isHighQuality ? 'h' : 's'}`;
+      if (spriteCacheKey !== cacheKey) {
         spriteCache = Object.create(null);
-        spriteCacheTheme = isDark;
+        spriteCacheKey = cacheKey;
       }
       if (!spriteCache[effect]) {
-        if (effect === 'snow') spriteCache[effect] = buildSnowSprites(isDark);
-        else if (effect === 'maple') spriteCache[effect] = buildMapleSprites(isDark);
-        else if (effect === 'sakura') spriteCache[effect] = buildSakuraSprites(isDark);
+        if (effect === 'snow') {
+          spriteCache[effect] = isHighQuality ? buildSnowSprites(isDark) : buildSnowSpritesStandard(isDark);
+        } else if (effect === 'maple') {
+          spriteCache[effect] = isHighQuality ? buildMapleSprites(isDark) : buildMapleSpritesStandard(isDark);
+        } else if (effect === 'sakura') {
+          spriteCache[effect] = isHighQuality ? buildSakuraSprites(isDark) : buildSakuraSpritesStandard(isDark);
+        }
       }
       return spriteCache[effect];
     }
@@ -537,12 +677,12 @@
       // 4 natural types: far powder, mid soft/crystal, near detailed dendrite/star-plate, occasional bokeh orb
       let kind = 'powder';
       let radius = rangeRand(rng, 1.8, 3.6);
-      if (depth > 0.86 && roll < 0.34 && !isMiniPreview) {
+      if (isHighQuality && depth > 0.86 && roll < 0.34 && !isMiniPreview) {
         kind = 'bokeh';
         radius = rangeRand(rng, 9.5, 16.5);
-      } else if (depth > 0.64 && roll < 0.52) {
+      } else if (depth > 0.64 && roll < (isHighQuality ? 0.52 : 0.36)) {
         kind = roll < 0.30 ? 'dendrite' : 'starPlate';
-        radius = rangeRand(rng, 6.0, 10.8);
+        radius = rangeRand(rng, 5.6, isHighQuality ? 10.8 : 8.6);
       } else if (depth > 0.36) {
         kind = 'powder';
         radius = rangeRand(rng, 3.2, 5.8);
@@ -753,8 +893,8 @@
         const scaleX = 0.84 + Math.abs(Math.sin(flipPhase)) * 0.16;
 
         // Realistic front-lit vs back-shaded flip!
-        const pair = sprites[p.variant] || sprites[0];
-        const sprite = flipCos >= 0 ? pair.front : pair.back;
+        const pair = sprites[p.variant % sprites.length] || sprites[0];
+        const sprite = (!isHighQuality || flipCos >= 0) ? pair.front : pair.back;
 
         ctx.save();
         ctx.globalAlpha = Math.min(1, p.alpha * globalAlpha);
@@ -789,8 +929,8 @@
         const scaleX = 0.82 + Math.abs(Math.sin(flipPhase)) * 0.18;
 
         // Front pearlescent vs shaded rose underside on flip
-        const pair = sprites[p.variant] || sprites[0];
-        const sprite = flipCos >= 0 ? pair.front : pair.back;
+        const pair = sprites[p.variant % sprites.length] || sprites[0];
+        const sprite = (!isHighQuality || flipCos >= 0) ? pair.front : pair.back;
 
         ctx.save();
         ctx.globalAlpha = Math.min(1, p.alpha * globalAlpha);
@@ -874,16 +1014,18 @@
         ctx.ellipse(s.x, s.y, rx, ry, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        // 2 micro-droplets arcing up & falling under gravity
-        const grav = 320;
-        const dy = s.dropVy * s.age + 0.5 * grav * s.age * s.age;
-        if (dy < 2) {
-          const dropA = a * 0.95;
-          ctx.fillStyle = `rgba(${tipRgb}, ${dropA.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(s.x + s.dropVx1 * s.age, s.y + dy, 1.05, 0, Math.PI * 2);
-          ctx.arc(s.x + s.dropVx2 * s.age, s.y + dy * 0.85, 0.9, 0, Math.PI * 2);
-          ctx.fill();
+        // 2 micro-droplets arcing up & falling under gravity (high quality only)
+        if (isHighQuality) {
+          const grav = 320;
+          const dy = s.dropVy * s.age + 0.5 * grav * s.age * s.age;
+          if (dy < 2) {
+            const dropA = a * 0.95;
+            ctx.fillStyle = `rgba(${tipRgb}, ${dropA.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(s.x + s.dropVx1 * s.age, s.y + dy, 1.05, 0, Math.PI * 2);
+            ctx.arc(s.x + s.dropVx2 * s.age, s.y + dy * 0.85, 0.9, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }
@@ -901,15 +1043,15 @@
           const a = Math.min(1, p.alpha * twinkle * globalAlpha);
           const sx = p.xNorm * viewW;
           const sy = p.yNorm * viewH;
-          const col = starColors[p.temp] || starColors[1];
+          const col = isHighQuality ? (starColors[p.temp] || starColors[1]) : starColors[1];
 
           ctx.fillStyle = `rgba(${col}, ${a.toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(sx, sy, p.radius, 0, Math.PI * 2);
           ctx.fill();
 
-          // Subtle 4-point starlight cross sparkle on brighter stars
-          if (p.isSparkle && twinkle > 0.55) {
+          // Subtle 4-point starlight cross sparkle on brighter stars (high quality only)
+          if (isHighQuality && p.isSparkle && twinkle > 0.55) {
             const arm = p.radius * (2.6 + twinkle * 2.2);
             ctx.strokeStyle = `rgba(${col}, ${(a * 0.55).toFixed(3)})`;
             ctx.lineWidth = 0.8;
@@ -940,23 +1082,25 @@
         const a = Math.min(1, p.alpha * fade * globalAlpha);
 
         const headRgb = isDark
-          ? (p.warmTint ? '255, 246, 224' : '255, 255, 255')
-          : (p.warmTint ? '148, 92, 42' : '58, 82, 168');
+          ? (isHighQuality && p.warmTint ? '255, 246, 224' : '255, 255, 255')
+          : (isHighQuality && p.warmTint ? '148, 92, 42' : '58, 82, 168');
         const tailRgb = isDark
-          ? (p.warmTint ? '252, 198, 134' : '142, 198, 255')
-          : (p.warmTint ? '186, 132, 82' : '106, 132, 214');
+          ? (isHighQuality && p.warmTint ? '252, 198, 134' : '142, 198, 255')
+          : (isHighQuality && p.warmTint ? '186, 132, 82' : '106, 132, 214');
 
-        // Pass 1: Soft outer atmospheric glow tail
-        const glowGrad = ctx.createLinearGradient(tx, ty, hx, hy);
-        glowGrad.addColorStop(0, `rgba(${tailRgb}, 0)`);
-        glowGrad.addColorStop(0.65, `rgba(${tailRgb}, ${(a * 0.22).toFixed(3)})`);
-        glowGrad.addColorStop(1, `rgba(${tailRgb}, ${(a * 0.42).toFixed(3)})`);
-        ctx.strokeStyle = glowGrad;
-        ctx.lineWidth = p.width * 3.4;
-        ctx.beginPath();
-        ctx.moveTo(tx, ty);
-        ctx.lineTo(hx, hy);
-        ctx.stroke();
+        // Pass 1: Soft outer atmospheric glow tail (high quality only)
+        if (isHighQuality) {
+          const glowGrad = ctx.createLinearGradient(tx, ty, hx, hy);
+          glowGrad.addColorStop(0, `rgba(${tailRgb}, 0)`);
+          glowGrad.addColorStop(0.65, `rgba(${tailRgb}, ${(a * 0.22).toFixed(3)})`);
+          glowGrad.addColorStop(1, `rgba(${tailRgb}, ${(a * 0.42).toFixed(3)})`);
+          ctx.strokeStyle = glowGrad;
+          ctx.lineWidth = p.width * 3.4;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(hx, hy);
+          ctx.stroke();
+        }
 
         // Pass 2: Crisp bright plasma core streak
         const coreGrad = ctx.createLinearGradient(tx, ty, hx, hy);
@@ -970,16 +1114,23 @@
         ctx.lineTo(hx, hy);
         ctx.stroke();
 
-        // Pass 3: Luminous radial halo head
-        const haloR = p.width * 3.4;
-        const haloGrad = ctx.createRadialGradient(hx, hy, 0.5, hx, hy, haloR);
-        haloGrad.addColorStop(0, `rgba(${headRgb}, ${a.toFixed(3)})`);
-        haloGrad.addColorStop(0.45, `rgba(${tailRgb}, ${(a * 0.45).toFixed(3)})`);
-        haloGrad.addColorStop(1, `rgba(${tailRgb}, 0)`);
-        ctx.fillStyle = haloGrad;
-        ctx.beginPath();
-        ctx.arc(hx, hy, haloR, 0, Math.PI * 2);
-        ctx.fill();
+        // Pass 3: Luminous radial halo head (high quality) or crisp dot (standard)
+        if (isHighQuality) {
+          const haloR = p.width * 3.4;
+          const haloGrad = ctx.createRadialGradient(hx, hy, 0.5, hx, hy, haloR);
+          haloGrad.addColorStop(0, `rgba(${headRgb}, ${a.toFixed(3)})`);
+          haloGrad.addColorStop(0.45, `rgba(${tailRgb}, ${(a * 0.45).toFixed(3)})`);
+          haloGrad.addColorStop(1, `rgba(${tailRgb}, 0)`);
+          ctx.fillStyle = haloGrad;
+          ctx.beginPath();
+          ctx.arc(hx, hy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = `rgba(${headRgb}, ${a.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(hx, hy, p.width * 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -988,18 +1139,21 @@
         const nextW = Math.max(1, Number(cfg.viewW) || viewW);
         const nextH = Math.max(1, Number(cfg.viewH) || viewH);
         const nextDark = Boolean(cfg.isDark);
+        const nextHigh = cfg.quality !== 'standard';
         const nextSeed = (Number(cfg.seed) >>> 0) || simSeed || 1;
         const nextEffect = cfg.effect || 'snow';
         const nextDensity = Number(cfg.density) || 60;
 
         const seedChanged = nextSeed !== simSeed;
         const effectChanged = nextEffect !== activeEffect;
+        const qualityChanged = nextHigh !== isHighQuality;
         viewW = nextW;
         viewH = nextH;
         isDark = nextDark;
+        isHighQuality = nextHigh;
         simSeed = nextSeed;
 
-        syncParticles(nextEffect, nextDensity, seedChanged || effectChanged);
+        syncParticles(nextEffect, nextDensity, seedChanged || effectChanged || qualityChanged);
       },
 
       render(ctx, simTime, dt, speedMul, opacityPct) {
