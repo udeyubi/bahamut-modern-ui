@@ -201,18 +201,62 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   assert(rainDark.mounted && rainDark.effect === 'rain' && rainDark.nonZero1 > 10 && rainDark.animated, 'Rain renders visible animated streaks on dark C.php', rainDark);
   await screenshot('harness/.artifacts/verify_ambient_rain_dark.png');
 
+  // 5b. Verify Cross-Page Continuity (C.php -> B.php preserves exact seed & advances simTime without reset)
+  const beforeNav = await evalJs(`(() => {
+    const c = document.getElementById('bb-ambient-canvas');
+    const sess = JSON.parse(sessionStorage.getItem('bb_ambient_playback_state_v1') || 'null');
+    const cache = JSON.parse(localStorage.getItem('bb_ambient_settings_cache_v1') || 'null');
+    return {
+      seed: c?.dataset?.seed || '',
+      sessSeed: sess?.seed ? String(sess.seed) : '',
+      sessSimTime: Number(sess?.simTime || 0),
+      cacheEnabled: Boolean(cache?.enabled),
+      cacheEffect: cache?.effect || ''
+    };
+  })()`);
+  assert(Boolean(beforeNav.seed) && beforeNav.cacheEnabled && beforeNav.cacheEffect === 'rain', 'Playback seed and localStorage settings cache exist before navigation', beforeNav);
+
+  // Navigate directly to B.php in same tab to test real pagehide -> document_start handoff
+  await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/B.php?bsn=60030' });
+  await sleep(1400);
+
+  const afterNavB = await evalJs(`(() => {
+    const c = document.getElementById('bb-ambient-canvas');
+    const sess = JSON.parse(sessionStorage.getItem('bb_ambient_playback_state_v1') || 'null');
+    return {
+      mounted: Boolean(c),
+      effect: c?.dataset?.effect || '',
+      seed: c?.dataset?.seed || '',
+      sessSeed: sess?.seed ? String(sess.seed) : '',
+      sessSimTime: Number(sess?.simTime || 0)
+    };
+  })()`);
+  assert(
+    afterNavB.mounted && afterNavB.effect === 'rain' && afterNavB.seed === beforeNav.seed,
+    'Navigating C.php -> B.php preserves exact ambient particle seed',
+    { beforeNav, afterNavB }
+  );
+  assert(
+    afterNavB.sessSimTime > beforeNav.sessSimTime,
+    'Navigating C.php -> B.php advances continuous simTime instead of resetting to 0',
+    { beforeSimTime: beforeNav.sessSimTime, afterSimTime: afterNavB.sessSimTime }
+  );
+
   // 6. Verify Back Layer (z-index: -1)
   await setViaPopup({ enabled: true, effect: 'rain', layer: 'back', density: 60, speed: 100, opacity: 75 });
   const rainBack = await inspectCanvas();
   assert(rainBack.mounted && rainBack.zIndex === '-1' && rainBack.layer === 'back', 'Back layer applies z-index -1 behind content cards', rainBack);
 
-  // 7. Verify Disable cleanly unmounts canvas (sampled at 150ms & 500ms)
+  // 7. Verify Disable cleanly unmounts canvas and updates localStorage cache (sampled at 150ms & 500ms)
   await setViaPopup({ enabled: false });
   await sleep(150);
-  const off1 = await evalJs(`Boolean(document.getElementById('bb-ambient-canvas'))`);
+  const off1 = await evalJs(`(() => ({
+    hasCanvas: Boolean(document.getElementById('bb-ambient-canvas')),
+    cacheEnabled: JSON.parse(localStorage.getItem('bb_ambient_settings_cache_v1') || '{}').enabled
+  }))()`);
   await sleep(350);
   const off2 = await evalJs(`Boolean(document.getElementById('bb-ambient-canvas'))`);
-  assert(off1 === false && off2 === false, 'Disabling unmounts ambient canvas cleanly without re-trigger', { off1, off2 });
+  assert(off1.hasCanvas === false && off1.cacheEnabled === false && off2 === false, 'Disabling unmounts ambient canvas and clears cached enabled flag', { off1, off2 });
 
   return { checksCount: checks.length, checks };
 }

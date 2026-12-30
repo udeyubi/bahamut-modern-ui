@@ -17,8 +17,12 @@
   let dpr = 1;
   let rafId = 0;
   let lastFrameMs = 0;
-  let elapsedSec = 0;
   let isDarkTheme = false;
+
+  // Deterministic continuous simulation clock & seed
+  let simSeed = 0;
+  let simTime = 0;
+  let simInitialized = false;
 
   let particles = [];
   let splashes = [];
@@ -26,6 +30,7 @@
   let spriteCache = null;
   let spriteCacheTheme = null;
   let resizeTimer = null;
+  let bodyObserver = null;
 
   function detectDarkTheme() {
     // Bahamut only sets html[data-theme="dark"] in dark mode and omits the attribute in light mode
@@ -33,8 +38,110 @@
     return document.documentElement?.getAttribute('data-theme') === 'dark';
   }
 
-  function rand(min, max) {
-    return min + Math.random() * (max - min);
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function nextRand() {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), a | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function rangeRand(rng, min, max) {
+    return min + rng() * (max - min);
+  }
+
+  function posMod(val, mod) {
+    if (mod <= 0) return 0;
+    const r = val % mod;
+    return r < 0 ? r + mod : r;
+  }
+
+  // ---------- Settings Cache & Playback State Continuity ----------
+
+  function readCachedSettings() {
+    try {
+      const raw = localStorage.getItem(CORE.SETTINGS_CACHE_KEY);
+      if (!raw) return null;
+      return CORE.normalizeSettings(JSON.parse(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeCachedSettings(norm) {
+    try {
+      localStorage.setItem(CORE.SETTINGS_CACHE_KEY, JSON.stringify(norm));
+    } catch (_) {}
+  }
+
+  function parsePlaybackState(raw) {
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const seed = Number(parsed.seed) >>> 0;
+      const st = Number(parsed.simTime);
+      const savedAt = Number(parsed.savedAt);
+      if (!seed || !Number.isFinite(st) || st < 0 || !Number.isFinite(savedAt) || savedAt <= 0) {
+        return null;
+      }
+      return { seed, simTime: st, savedAt };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function readPlaybackState() {
+    try {
+      const sess = parsePlaybackState(sessionStorage.getItem(CORE.PLAYBACK_STATE_KEY));
+      if (sess) return sess;
+    } catch (_) {}
+
+    // New tab (e.g. middle-click): seed once from fresh localStorage hint, then run per-tab
+    try {
+      const hint = parsePlaybackState(localStorage.getItem(CORE.PLAYBACK_HINT_KEY));
+      const now = Date.now();
+      if (hint && now >= hint.savedAt && now - hint.savedAt <= CORE.PLAYBACK_HINT_TTL_MS) {
+        try {
+          sessionStorage.setItem(CORE.PLAYBACK_STATE_KEY, JSON.stringify(hint));
+        } catch (_) {}
+        return hint;
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
+  function savePlaybackState() {
+    if (!simInitialized || !simSeed) return;
+    const payload = JSON.stringify({
+      seed: simSeed,
+      simTime: Number(simTime.toFixed(4)),
+      savedAt: Date.now()
+    });
+    try {
+      sessionStorage.setItem(CORE.PLAYBACK_STATE_KEY, payload);
+    } catch (_) {}
+    try {
+      localStorage.setItem(CORE.PLAYBACK_HINT_KEY, payload);
+    } catch (_) {}
+  }
+
+  function ensureSimulationClock() {
+    if (simInitialized && simSeed) return;
+    const restored = readPlaybackState();
+    if (restored) {
+      const gapSec = Math.max(0, (Date.now() - restored.savedAt) / 1000);
+      simSeed = restored.seed;
+      simTime = restored.simTime + gapSec * (settings.speed / 100);
+    } else {
+      simSeed = (((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1);
+      simTime = 0;
+    }
+    simInitialized = true;
+    savePlaybackState();
   }
 
   // ---------- Offscreen Sprite Builders ----------
@@ -122,28 +229,20 @@
       const mctx = c.getContext('2d');
       mctx.translate(48, 52);
 
-      // 5-lobe Japanese maple silhouette (symmetrical around Y axis, centered near leaf core)
       const traceLeaf = () => {
         mctx.beginPath();
-        // Stem base
         mctx.moveTo(0, 16);
-        // Right lower lobe
         mctx.quadraticCurveTo(8, 17, 17, 21);
         mctx.quadraticCurveTo(15, 13, 21, 10);
-        // Right mid lobe
         mctx.quadraticCurveTo(18, 5, 34, 4);
         mctx.quadraticCurveTo(28, -2, 33, -7);
         mctx.quadraticCurveTo(23, -8, 25, -16);
-        // Right upper sinus to center top lobe
         mctx.quadraticCurveTo(16, -12, 12, -22);
         mctx.quadraticCurveTo(8, -26, 0, -40);
-        // Left upper to center
         mctx.quadraticCurveTo(-8, -26, -12, -22);
         mctx.quadraticCurveTo(-16, -12, -25, -16);
-        // Left mid lobe
         mctx.quadraticCurveTo(-23, -8, -33, -7);
         mctx.quadraticCurveTo(-28, -2, -34, 4);
-        // Left lower lobe
         mctx.quadraticCurveTo(-18, 5, -21, 10);
         mctx.quadraticCurveTo(-15, 13, -17, 21);
         mctx.quadraticCurveTo(-8, 17, 0, 16);
@@ -161,7 +260,6 @@
       mctx.strokeStyle = pal.edge;
       mctx.stroke();
 
-      // Stem
       mctx.beginPath();
       mctx.moveTo(0, 15);
       mctx.quadraticCurveTo(2, 26, 5, 35);
@@ -170,7 +268,6 @@
       mctx.lineCap = 'round';
       mctx.stroke();
 
-      // Delicate central + lobe veins
       mctx.strokeStyle = pal.vein;
       mctx.lineWidth = 1.3;
       mctx.beginPath();
@@ -200,7 +297,7 @@
     return spriteCache;
   }
 
-  // ---------- Particle Spawners ----------
+  // ---------- Deterministic Per-Index Particle Builders ----------
 
   function computeTargetCount(effect, density) {
     const areaScale = Math.min(1.6, Math.max(0.5, (viewW * viewH) / BASE_VIEWPORT_AREA));
@@ -217,165 +314,164 @@
     return 40;
   }
 
-  function spawnSnowParticle(initialSpread) {
-    const depth = Math.random(); // 0 = far, 1 = near
-    const isCrystal = depth > 0.72 && Math.random() < 0.42;
+  function makeParticleRng(effect, index) {
+    const salt = effect === 'maple' ? 0x243f6a88 : (effect === 'rain' ? 0x85a308d3 : 0x13198a2e);
+    const mixed = (simSeed ^ salt ^ Math.imul(index + 1, 0x9e3779b1)) >>> 0;
+    return mulberry32(mixed || 1);
+  }
+
+  function buildSnowParticle(index) {
+    const rng = makeParticleRng('snow', index);
+    const depth = rng();
+    const isCrystal = depth > 0.72 && rng() < 0.42;
     const radius = isCrystal
-      ? rand(5.5, 9.2)
-      : (depth < 0.38 ? rand(1.8, 3.4) : (depth < 0.75 ? rand(3.4, 5.6) : rand(5.4, 8.2)));
-    const vy = 22 + depth * 68 + rand(-6, 8);
-    const baseVx = rand(-8, 12) * (0.4 + depth * 0.6);
+      ? rangeRand(rng, 5.5, 9.2)
+      : (depth < 0.38 ? rangeRand(rng, 1.8, 3.4) : (depth < 0.75 ? rangeRand(rng, 3.4, 5.6) : rangeRand(rng, 5.4, 8.2)));
+    const vy = 22 + depth * 68 + rangeRand(rng, -6, 8);
+    const baseVx = rangeRand(rng, -8, 12) * (0.4 + depth * 0.6);
     return {
-      x: rand(-20, viewW + 20),
-      y: initialSpread ? rand(-20, viewH + 20) : rand(-60, -radius * 2),
+      xNorm: rng(),
+      yNorm: rng(),
       radius,
       depth,
       isCrystal,
       vy,
       baseVx,
-      swayAmp: rand(12, 34) * (0.55 + depth * 0.5),
-      swayFreq: rand(0.55, 1.35),
-      phase: rand(0, Math.PI * 2),
-      rot: rand(0, Math.PI * 2),
-      rotSpeed: rand(-0.6, 0.6),
+      swayAmp: rangeRand(rng, 12, 34) * (0.55 + depth * 0.5),
+      swayFreq: rangeRand(rng, 0.55, 1.35),
+      phase: rangeRand(rng, 0, Math.PI * 2),
+      rot0: rangeRand(rng, 0, Math.PI * 2),
+      rotSpeed: rangeRand(rng, -0.6, 0.6),
       alpha: 0.42 + depth * 0.52
     };
   }
 
-  function spawnMapleParticle(initialSpread) {
-    const depth = Math.random();
-    const size = 16 + depth * 16 + rand(-1.5, 2.5);
-    const vy = 34 + depth * 44 + rand(-5, 7);
-    const baseVx = rand(14, 38) * (0.55 + depth * 0.55);
+  function buildMapleParticle(index) {
+    const rng = makeParticleRng('maple', index);
+    const depth = rng();
+    const size = 16 + depth * 16 + rangeRand(rng, -1.5, 2.5);
+    const vy = 34 + depth * 44 + rangeRand(rng, -5, 7);
+    const baseVx = rangeRand(rng, 14, 38) * (0.55 + depth * 0.55);
     return {
-      x: initialSpread ? rand(-40, viewW + 40) : rand(-viewW * 0.25, viewW + 40),
-      y: initialSpread ? rand(-40, viewH + 40) : rand(-90, -size),
+      xNorm: rng(),
+      yNorm: rng(),
       size,
       depth,
-      variant: Math.floor(Math.random() * 5),
+      variant: Math.floor(rng() * 5),
       vy,
       baseVx,
-      swayAmp: rand(22, 54),
-      swayFreq: rand(0.85, 1.75),
-      phase: rand(0, Math.PI * 2),
-      rot: rand(0, Math.PI * 2),
-      rotSpeed: rand(-1.2, 1.2),
-      flipPhase: rand(0, Math.PI * 2),
-      flipSpeed: rand(1.1, 2.6),
+      swayAmp: rangeRand(rng, 22, 54),
+      swayFreq: rangeRand(rng, 0.85, 1.75),
+      phase: rangeRand(rng, 0, Math.PI * 2),
+      rot0: rangeRand(rng, 0, Math.PI * 2),
+      rotSpeed: rangeRand(rng, -1.2, 1.2),
+      flip0: rangeRand(rng, 0, Math.PI * 2),
+      flipSpeed: rangeRand(rng, 1.1, 2.6),
       alpha: 0.56 + depth * 0.40
     };
   }
 
-  function spawnRainParticle(initialSpread) {
-    const depth = Math.random();
+  function buildRainParticle(index) {
+    const rng = makeParticleRng('rain', index);
+    const depth = rng();
     const len = 14 + depth * 30;
     const vy = 520 + depth * 560;
-    const slantRatio = 0.17 + depth * 0.03; // ~10°-11.5° breeze slant
+    const slantRatio = 0.17 + depth * 0.03;
     return {
-      x: rand(-viewW * 0.15, viewW * 1.15),
-      y: initialSpread ? rand(-60, viewH + 20) : rand(-140, -len),
+      xNorm: rng(),
+      yNorm: rng(),
       len,
       depth,
       vy,
       vx: -vy * slantRatio,
       width: 0.75 + depth * 0.95,
-      alpha: 0.20 + depth * 0.48
+      alpha: 0.20 + depth * 0.48,
+      splashRoll: rng(),
+      lastCycle: null
     };
   }
 
-  function spawnParticle(effect, initialSpread) {
-    if (effect === 'maple') return spawnMapleParticle(initialSpread);
-    if (effect === 'rain') return spawnRainParticle(initialSpread);
-    return spawnSnowParticle(initialSpread);
+  function buildParticle(effect, index) {
+    if (effect === 'maple') return buildMapleParticle(index);
+    if (effect === 'rain') return buildRainParticle(index);
+    return buildSnowParticle(index);
   }
 
   function syncParticleCount(resetAll) {
+    ensureSimulationClock();
     const target = computeTargetCount(settings.effect, settings.density);
     if (resetAll || activeEffectType !== settings.effect) {
       activeEffectType = settings.effect;
       particles = [];
       splashes = [];
       for (let i = 0; i < target; i++) {
-        particles.push(spawnParticle(activeEffectType, true));
+        particles.push(buildParticle(activeEffectType, i));
       }
       return;
     }
     while (particles.length < target) {
-      particles.push(spawnParticle(activeEffectType, true));
+      particles.push(buildParticle(activeEffectType, particles.length));
     }
     if (particles.length > target) {
       particles.length = target;
     }
   }
 
-  // ---------- Frame Updaters & Renderers ----------
+  // ---------- Closed-Form Continuous Renderers ----------
 
-  function stepSnow(dt, speedMul, globalAlpha) {
+  function drawSnow(t, globalAlpha) {
     const sprites = ensureSprites().snow;
-    const gust = Math.sin(elapsedSec * 0.35) * 14 + Math.sin(elapsedSec * 0.13) * 8;
+    const gustX = (-14 / 0.35) * Math.cos(0.35 * t) + (-8 / 0.13) * Math.cos(0.13 * t);
 
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
-      const swayVx = Math.cos(elapsedSec * p.swayFreq + p.phase) * p.swayAmp;
-      p.x += (p.baseVx + swayVx + gust * (0.4 + p.depth * 0.6)) * dt * speedMul;
-      p.y += p.vy * dt * speedMul;
-      if (p.isCrystal) {
-        p.rot += p.rotSpeed * dt * speedMul;
-      }
-
       const margin = p.radius * 2 + 12;
-      if (p.y > viewH + margin) {
-        p.y = -margin;
-        p.x = rand(-20, viewW + 20);
-      }
-      if (p.x < -margin) p.x = viewW + margin;
-      else if (p.x > viewW + margin) p.x = -margin;
+      const spanW = viewW + margin * 2;
+      const spanH = viewH + margin * 2;
+
+      const swayX = (Math.sin(t * p.swayFreq + p.phase) / p.swayFreq) * p.swayAmp;
+      const x = posMod(p.xNorm * spanW + p.baseVx * t + swayX + gustX * (0.4 + p.depth * 0.6), spanW) - margin;
+      const y = posMod(p.yNorm * spanH + p.vy * t, spanH) - margin;
 
       const drawSize = p.radius * 2.2;
       ctx.globalAlpha = Math.min(1, p.alpha * globalAlpha);
       if (p.isCrystal) {
         ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
+        ctx.translate(x, y);
+        ctx.rotate(p.rot0 + p.rotSpeed * t);
         ctx.drawImage(sprites.crystal, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
         ctx.restore();
       } else {
-        ctx.drawImage(sprites.soft, p.x - drawSize * 0.5, p.y - drawSize * 0.5, drawSize, drawSize);
+        ctx.drawImage(sprites.soft, x - drawSize * 0.5, y - drawSize * 0.5, drawSize, drawSize);
       }
     }
   }
 
-  function stepMaple(dt, speedMul, globalAlpha) {
+  function drawMaple(t, globalAlpha) {
     const sprites = ensureSprites().maple;
-    const breeze = Math.sin(elapsedSec * 0.42) * 18 + Math.cos(elapsedSec * 0.19) * 10;
+    const breezeX = (-18 / 0.42) * Math.cos(0.42 * t) + (10 / 0.19) * Math.sin(0.19 * t);
 
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
-      const sway = Math.sin(elapsedSec * p.swayFreq + p.phase);
-      const lift = Math.abs(Math.sin(p.flipPhase)) * 0.22; // Slight flutter slowdown when leaf turns flat
-      p.x += (p.baseVx + sway * p.swayAmp + breeze * (0.45 + p.depth * 0.55)) * dt * speedMul;
-      p.y += p.vy * (1 - lift) * dt * speedMul;
-      p.rot += p.rotSpeed * dt * speedMul;
-      p.flipPhase += p.flipSpeed * dt * speedMul;
-
       const margin = p.size + 18;
-      if (p.y > viewH + margin) {
-        p.y = -margin;
-        p.x = rand(-viewW * 0.2, viewW + 20);
-      } else if (p.x > viewW + margin) {
-        p.x = -margin;
-      } else if (p.x < -margin * 2) {
-        p.x = viewW + margin;
-      }
+      const spanW = viewW + margin * 2;
+      const spanH = viewH + margin * 2;
 
-      const flipCos = Math.cos(p.flipPhase);
-      const scaleY = 0.28 + Math.abs(flipCos) * 0.72;
-      const scaleX = 0.86 + Math.abs(Math.sin(p.flipPhase)) * 0.14;
+      const swayX = (-Math.cos(t * p.swayFreq + p.phase) / p.swayFreq) * p.swayAmp;
+      const flipPhase = p.flip0 + p.flipSpeed * t;
+      const yFlutter = Math.sin(flipPhase * 2) * 3.5;
+
+      const x = posMod(p.xNorm * spanW + p.baseVx * t + swayX + breezeX * (0.45 + p.depth * 0.55), spanW) - margin;
+      const y = posMod(p.yNorm * spanH + p.vy * 0.88 * t + yFlutter, spanH) - margin;
+
+      const swaySlope = Math.sin(t * p.swayFreq + p.phase);
+      const scaleY = 0.28 + Math.abs(Math.cos(flipPhase)) * 0.72;
+      const scaleX = 0.86 + Math.abs(Math.sin(flipPhase)) * 0.14;
 
       ctx.save();
       ctx.globalAlpha = Math.min(1, p.alpha * globalAlpha);
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot + sway * 0.28);
+      ctx.translate(x, y);
+      ctx.rotate(p.rot0 + p.rotSpeed * t + swaySlope * 0.28);
       ctx.scale(scaleX, scaleY);
       const sprite = sprites[p.variant] || sprites[0];
       ctx.drawImage(sprite, -p.size * 0.5, -p.size * 0.5, p.size, p.size);
@@ -383,38 +479,40 @@
     }
   }
 
-  function stepRain(dt, speedMul, globalAlpha) {
+  function drawRain(t, dt, speedMul, globalAlpha) {
     const rgb = isDarkTheme ? '188, 226, 250' : '74, 118, 158';
     ctx.lineCap = 'round';
+    const spanW = viewW + 140;
 
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
-      p.x += p.vx * dt * speedMul;
-      p.y += p.vy * dt * speedMul;
+      const spanH = viewH + p.len + 120;
+      const rawY = p.yNorm * spanH + p.vy * t;
+      const cycle = Math.floor(rawY / spanH);
 
-      if (p.y - p.len > viewH) {
-        if (p.depth > 0.45 && splashes.length < 36 && p.x >= 0 && p.x <= viewW && Math.random() < 0.48) {
+      const x = posMod(p.xNorm * spanW + p.vx * t, spanW) - 70;
+      const y = posMod(rawY, spanH) - p.len;
+
+      if (dt > 0 && p.lastCycle !== null && cycle > p.lastCycle) {
+        if (p.depth > 0.45 && splashes.length < 36 && x >= 0 && x <= viewW && p.splashRoll < 0.52) {
           splashes.push({
-            x: p.x,
-            y: viewH - rand(2, 10),
+            x,
+            y: viewH - (2 + ((cycle * 7 + i * 3) % 9)),
             age: 0,
-            maxAge: rand(0.22, 0.34),
-            maxRx: rand(5, 11) * (0.6 + p.depth * 0.5),
-            alpha: (0.28 + p.depth * 0.30)
+            maxAge: 0.24 + (p.depth * 0.1),
+            maxRx: (5.5 + p.depth * 5.5),
+            alpha: 0.28 + p.depth * 0.30
           });
         }
-        p.y = rand(-110, -p.len);
-        p.x = rand(-viewW * 0.1, viewW * 1.18);
-      } else if (p.x < -60) {
-        p.x = viewW + rand(10, 80);
       }
+      p.lastCycle = cycle;
 
       const dx = (p.vx / p.vy) * p.len;
-      const tailX = p.x - dx;
-      const tailY = p.y - p.len;
+      const tailX = x - dx;
+      const tailY = y - p.len;
       const a = Math.min(1, p.alpha * globalAlpha);
 
-      const grad = ctx.createLinearGradient(tailX, tailY, p.x, p.y);
+      const grad = ctx.createLinearGradient(tailX, tailY, x, y);
       grad.addColorStop(0, `rgba(${rgb}, 0)`);
       grad.addColorStop(0.65, `rgba(${rgb}, ${(a * 0.65).toFixed(3)})`);
       grad.addColorStop(1, `rgba(${rgb}, ${a.toFixed(3)})`);
@@ -423,11 +521,10 @@
       ctx.lineWidth = p.width;
       ctx.beginPath();
       ctx.moveTo(tailX, tailY);
-      ctx.lineTo(p.x, p.y);
+      ctx.lineTo(x, y);
       ctx.stroke();
     }
 
-    // Subtle bottom splash ripples
     for (let i = splashes.length - 1; i >= 0; i--) {
       const s = splashes[i];
       s.age += dt * Math.max(0.7, speedMul);
@@ -435,11 +532,11 @@
         splashes.splice(i, 1);
         continue;
       }
-      const t = s.age / s.maxAge;
-      const easeOut = 1 - (1 - t) * (1 - t);
+      const prog = s.age / s.maxAge;
+      const easeOut = 1 - (1 - prog) * (1 - prog);
       const rx = 1.5 + easeOut * s.maxRx;
       const ry = Math.max(0.8, rx * 0.28);
-      const a = s.alpha * (1 - t) * globalAlpha;
+      const a = s.alpha * (1 - prog) * globalAlpha;
 
       ctx.strokeStyle = `rgba(${rgb}, ${a.toFixed(3)})`;
       ctx.lineWidth = 1;
@@ -449,28 +546,31 @@
     }
   }
 
+  function drawCurrentFrame(dt, speedMul) {
+    if (!canvas || !ctx || viewW <= 0 || viewH <= 0) return;
+    ctx.clearRect(0, 0, viewW, viewH);
+
+    const globalAlpha = settings.opacity / 100;
+    if (settings.effect === 'maple') {
+      drawMaple(simTime, globalAlpha);
+    } else if (settings.effect === 'rain') {
+      drawRain(simTime, dt, speedMul, globalAlpha);
+    } else {
+      drawSnow(simTime, globalAlpha);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function renderFrame(nowMs) {
     rafId = 0;
     if (!settings.enabled || !canvas || !ctx || document.hidden) return;
 
     const dt = lastFrameMs ? Math.min(MAX_DT_SEC, Math.max(0.001, (nowMs - lastFrameMs) / 1000)) : 0.016;
     lastFrameMs = nowMs;
-    elapsedSec += dt;
-
-    ctx.clearRect(0, 0, viewW, viewH);
-
     const speedMul = settings.speed / 100;
-    const globalAlpha = settings.opacity / 100;
+    simTime += dt * speedMul;
 
-    if (settings.effect === 'maple') {
-      stepMaple(dt, speedMul, globalAlpha);
-    } else if (settings.effect === 'rain') {
-      stepRain(dt, speedMul, globalAlpha);
-    } else {
-      stepSnow(dt, speedMul, globalAlpha);
-    }
-
-    ctx.globalAlpha = 1;
+    drawCurrentFrame(dt, speedMul);
     rafId = requestAnimationFrame(renderFrame);
   }
 
@@ -483,6 +583,13 @@
     canvas.style.zIndex = settings.layer === 'back' ? '-1' : '85';
     canvas.dataset.effect = settings.effect;
     canvas.dataset.layer = settings.layer;
+    if (simSeed) canvas.dataset.seed = String(simSeed);
+    if (settings.layer === 'back') {
+      const bgStage = document.getElementById('bb-bg-stage');
+      if (bgStage && (canvas.compareDocumentPosition(bgStage) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        bgStage.insertAdjacentElement('afterend', canvas);
+      }
+    }
   }
 
   function resizeCanvas() {
@@ -500,6 +607,40 @@
     canvas.height = Math.round(viewH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     syncParticleCount(false);
+  }
+
+  function disconnectBodyObserver() {
+    if (bodyObserver) {
+      bodyObserver.disconnect();
+      bodyObserver = null;
+    }
+  }
+
+  function waitForBodyAndApply() {
+    if (document.body) {
+      applySettings(settings);
+      return;
+    }
+    if (bodyObserver) return;
+    bodyObserver = new MutationObserver(() => {
+      if (document.body) {
+        disconnectBodyObserver();
+        if (settings.enabled) {
+          applySettings(settings);
+        }
+      }
+    });
+    if (document.documentElement) {
+      bodyObserver.observe(document.documentElement, { childList: true });
+    }
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        disconnectBodyObserver();
+        if (settings.enabled) applySettings(settings);
+      },
+      { once: true }
+    );
   }
 
   function mountCanvas() {
@@ -522,6 +663,7 @@
   }
 
   function unmountCanvas() {
+    disconnectBodyObserver();
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -542,6 +684,8 @@
   function startLoop() {
     if (rafId || !settings.enabled || document.hidden) return;
     if (!mountCanvas()) return;
+    // Draw frame 0 immediately so the first paint after navigation already continues seamlessly
+    drawCurrentFrame(0, settings.speed / 100);
     lastFrameMs = 0;
     rafId = requestAnimationFrame(renderFrame);
   }
@@ -554,9 +698,13 @@
     lastFrameMs = 0;
   }
 
-  function applySettings(nextRaw) {
+  function applySettings(nextRaw, { writeCache = false } = {}) {
     const prevEffect = settings.effect;
+    const wasEnabled = settings.enabled;
     settings = CORE.normalizeSettings(nextRaw);
+    if (writeCache) {
+      writeCachedSettings(settings);
+    }
 
     if (!settings.enabled) {
       unmountCanvas();
@@ -564,14 +712,20 @@
     }
 
     if (!document.body) {
-      document.addEventListener('DOMContentLoaded', () => applySettings(settings), { once: true });
+      waitForBodyAndApply();
       return;
     }
 
     isDarkTheme = detectDarkTheme();
+    ensureSimulationClock();
     if (!mountCanvas()) return;
-    syncParticleCount(prevEffect !== settings.effect);
-    startLoop();
+    syncParticleCount(prevEffect !== settings.effect || !wasEnabled);
+    applyCanvasLayerStyle();
+    if (rafId) {
+      drawCurrentFrame(0, settings.speed / 100);
+    } else {
+      startLoop();
+    }
   }
 
   // ---------- Event Listeners & Storage Sync ----------
@@ -589,16 +743,20 @@
     { passive: true }
   );
 
+  window.addEventListener('pagehide', () => {
+    if (settings.enabled) savePlaybackState();
+  });
+
   document.addEventListener('visibilitychange', () => {
     if (!settings.enabled) return;
     if (document.hidden) {
+      savePlaybackState();
       stopLoop();
     } else {
       startLoop();
     }
   });
 
-  // React to Bahamut dark/light theme toggle immediately
   const themeObserver = new MutationObserver(() => {
     const nextDark = detectDarkTheme();
     if (nextDark !== isDarkTheme) {
@@ -613,15 +771,21 @@
     });
   }
 
+  // Fast synchronous bootstrap from localStorage cache at document_start to eliminate navigation flash
+  const cached = readCachedSettings();
+  if (cached?.enabled) {
+    applySettings(cached, { writeCache: false });
+  }
+
   if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
     chrome.storage.sync.get({ [CORE.SETTINGS_KEY]: CORE.DEFAULT_SETTINGS }, (res) => {
       if (chrome.runtime?.lastError) return;
-      applySettings(res?.[CORE.SETTINGS_KEY]);
+      applySettings(res?.[CORE.SETTINGS_KEY], { writeCache: true });
     });
 
     chrome.storage.onChanged.addListener((changes, areaName) => {
       if (areaName === 'sync' && changes[CORE.SETTINGS_KEY]) {
-        applySettings(changes[CORE.SETTINGS_KEY].newValue);
+        applySettings(changes[CORE.SETTINGS_KEY].newValue, { writeCache: true });
       }
     });
   }

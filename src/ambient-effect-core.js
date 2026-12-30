@@ -2,6 +2,10 @@
   'use strict';
 
   const SETTINGS_KEY = 'bb_ambient_effect_settings';
+  const SETTINGS_CACHE_KEY = 'bb_ambient_settings_cache_v1';
+  const PLAYBACK_STATE_KEY = 'bb_ambient_playback_state_v1';
+  const PLAYBACK_HINT_KEY = 'bb_ambient_playback_hint_v1';
+  const PLAYBACK_HINT_TTL_MS = 10 * 60 * 1000;
 
   const EFFECTS = Object.freeze(['snow', 'maple', 'rain']);
   const LAYERS = Object.freeze(['front', 'back']);
@@ -49,6 +53,10 @@
 
   root.BahaAmbientEffectCore = Object.freeze({
     SETTINGS_KEY,
+    SETTINGS_CACHE_KEY,
+    PLAYBACK_STATE_KEY,
+    PLAYBACK_HINT_KEY,
+    PLAYBACK_HINT_TTL_MS,
     EFFECTS,
     LAYERS,
     EFFECT_META,

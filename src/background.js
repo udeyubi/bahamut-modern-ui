@@ -54,7 +54,7 @@ const CONTENT_SCRIPTS = [
       'https://forum.gamer.com.tw/Co.php*'
     ],
     js: ['src/ambient-effect-core.js', 'src/ambient-effect.js'],
-    runAt: 'document_end'
+    runAt: 'document_start'
   },
   {
     id: 'bb-post-card-shared-css',
