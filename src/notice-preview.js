@@ -8,7 +8,7 @@
   if (!S) return;
 
   const NOTICE_PREVIEW_KEY = 'bb_notice_preview';
-  const INTERACTIVE_POPOVER_SELECTOR = '.baha_gif, .add-gif_box, .dropdown-menu, .tippy-option-menu';
+  const INTERACTIVE_POPOVER_SELECTOR = '.baha_gif, .add-gif_box, .dropdown-menu, .tippy-option-menu, .tag-list';
   const INTERACTIVE_EVENT_TARGET_SELECTOR =
     '.bb-notice-dialog-card, .bb-wall-edge-btn, .bb-wall-left-peek-cover, .bb-wall-reply-right-tab, [data-tippy-root], .tippy-box, .baha_gif, .add-gif_box';
 
@@ -353,7 +353,7 @@
       if (openRoots.has(root)) return;
       const box = root.querySelector('.tippy-box');
       if (!isTippyBoxOpen(box)) return;
-      if (box.querySelector('.baha_gif, .add-gif_box')) {
+      if (box.querySelector('.baha_gif, .add-gif_box, .tag-list')) {
         openRoots.add(root);
       }
     });

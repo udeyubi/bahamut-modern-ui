@@ -884,7 +884,7 @@
       });
     }
     document.querySelectorAll('[data-tippy-root]').forEach((r) => {
-      if (r.querySelector('.baha_gif, .add-gif_box')) {
+      if (r.querySelector('.baha_gif, .add-gif_box, .tag-list')) {
         roots.add(r);
       }
     });

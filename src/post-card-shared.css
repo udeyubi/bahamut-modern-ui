@@ -1481,3 +1481,16 @@ html[data-theme="dark"] .bb-mod-dialog-item img {
 html[data-theme="dark"] .bb-mod-dialog-ext {
   color: #9ea0a8;
 }
+
+/* =========================================================
+ * Comment @Mention Autocomplete Popover (.tag-list)
+ * Bahamut's forum_c.js mounts this Tippy on document.body with
+ * inline zIndex: 2, causing it to fall behind frosted cards
+ * (:focus-within z-index: 5), floating pills (900-905), and
+ * quick-preview / notification-wall dialogs (955).
+ * Elevate above quick-preview (955) while staying below sticker
+ * wheel (9800), native Tippy menus (9999), and drawers (10008+).
+ * ========================================================= */
+[data-tippy-root]:has(.tag-list) {
+  z-index: 970 !important;
+}
