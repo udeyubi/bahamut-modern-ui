@@ -214,7 +214,7 @@
       track.className = 'bb-slide-send';
       track.setAttribute('role', 'slider');
       track.setAttribute('tabindex', '0');
-      track.setAttribute('aria-label', '向右滑動並按住 0.5 秒以送出回覆');
+      track.setAttribute('aria-label', '向右滑動並按住 0.5 秒後放開以送出回覆');
       track.setAttribute('aria-valuemin', '0');
       track.setAttribute('aria-valuemax', '100');
       track.setAttribute('aria-valuenow', '0');
@@ -252,7 +252,7 @@
       const statusEl = track.querySelector('.bb-slide-send__status');
 
       let enabled = false;
-      let state = 'idle'; // 'idle' | 'dragging' | 'confirming' | 'confirmed' | 'submitting'
+      let state = 'idle'; // 'idle' | 'dragging' | 'confirming' | 'ready' | 'confirmed' | 'submitting'
       let activePointerId = null;
       let activeKeyHold = null;
       let startClientX = 0;
@@ -315,8 +315,20 @@
         setState('idle', '');
       }
 
+      function commitSend() {
+        clearConfirmTimer();
+        track.classList.remove('bb-slide-confirm-anim');
+        if (!replySection.classList.contains('bb-open')) {
+          reset({ animate: false });
+          return;
+        }
+        applyProgress(getMaxTravel());
+        setState('confirmed', '已確認');
+        window.dispatchEvent(new CustomEvent('bb:quick-post-direct', { detail: { bsn: bsnFromBtn } }));
+      }
+
       function startConfirmCountdown() {
-        if (state === 'confirming' || state === 'confirmed' || state === 'submitting') return;
+        if (state === 'confirming' || state === 'ready' || state === 'confirmed' || state === 'submitting') return;
         const maxTravel = getMaxTravel();
         delete track.dataset.snapping;
         applyProgress(maxTravel, maxTravel);
@@ -337,8 +349,7 @@
             return;
           }
           track.classList.remove('bb-slide-confirm-anim');
-          setState('confirmed', '已確認');
-          window.dispatchEvent(new CustomEvent('bb:quick-post-direct', { detail: { bsn: bsnFromBtn } }));
+          setState('ready', '放開送出');
         }, SLIDE_CONFIRM_MS);
       }
 
@@ -398,20 +409,27 @@
 
       track.addEventListener('pointermove', (e) => {
         if (activePointerId === null || e.pointerId !== activePointerId) return;
-        if (state !== 'dragging' && state !== 'confirming') return;
+        if (state !== 'dragging' && state !== 'confirming' && state !== 'ready') return;
 
         const maxTravel = getMaxTravel();
-        const nextX = startOffsetX + (e.clientX - startClientX);
+        let nextX = startOffsetX + (e.clientX - startClientX);
+        if (nextX > maxTravel) {
+          startClientX = e.clientX - (maxTravel - startOffsetX);
+          nextX = maxTravel;
+        } else if (nextX < 0) {
+          startClientX = e.clientX + startOffsetX;
+          nextX = 0;
+        }
         const ratio = applyProgress(nextX, maxTravel);
 
         if (state === 'dragging' && ratio >= SLIDE_TRIGGER_RATIO) {
           startConfirmCountdown();
-        } else if (state === 'confirming' && ratio < SLIDE_CANCEL_RATIO) {
+        } else if ((state === 'confirming' || state === 'ready') && ratio < SLIDE_CANCEL_RATIO) {
           cancelConfirmToDragging();
         }
       });
 
-      const cancelPointerHold = (e) => {
+      const finishPointerHold = (e, { isCancel = false } = {}) => {
         if (activePointerId === null || e.pointerId !== activePointerId) return;
         try {
           if (track.hasPointerCapture(e.pointerId)) {
@@ -420,15 +438,20 @@
         } catch (_) {}
         activePointerId = null;
 
-        // Releasing before the full 0.5s hold completes cancels and springs back (no post)
-        if (state === 'dragging' || state === 'confirming') {
+        if (!isCancel && state === 'ready') {
+          commitSend();
+          return;
+        }
+
+        // Releasing before 0.5s completes, after pulling back left, or on pointercancel springs back (no post)
+        if (state === 'dragging' || state === 'confirming' || state === 'ready') {
           track.classList.remove('bb-slide-confirm-anim');
           reset({ animate: true });
         }
       };
 
-      track.addEventListener('pointerup', cancelPointerHold);
-      track.addEventListener('pointercancel', cancelPointerHold);
+      track.addEventListener('pointerup', (e) => finishPointerHold(e, { isCancel: false }));
+      track.addEventListener('pointercancel', (e) => finishPointerHold(e, { isCancel: true }));
 
       track.addEventListener('keydown', (e) => {
         if (!enabled || state === 'submitting' || state === 'confirmed') return;
@@ -439,7 +462,7 @@
             startConfirmCountdown();
           }
         } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
-          if (state === 'confirming' || state === 'dragging') {
+          if (state === 'confirming' || state === 'dragging' || state === 'ready') {
             e.preventDefault();
             e.stopPropagation();
             track.classList.remove('bb-slide-confirm-anim');
@@ -451,7 +474,9 @@
       track.addEventListener('keyup', (e) => {
         if (activeKeyHold && e.key === activeKeyHold) {
           activeKeyHold = null;
-          if (state === 'confirming') {
+          if (state === 'ready') {
+            commitSend();
+          } else if (state === 'confirming') {
             track.classList.remove('bb-slide-confirm-anim');
             reset({ animate: true });
           }
@@ -459,7 +484,7 @@
       });
 
       window.addEventListener('blur', () => {
-        if (state === 'dragging' || state === 'confirming') {
+        if (state === 'dragging' || state === 'confirming' || state === 'ready') {
           track.classList.remove('bb-slide-confirm-anim');
           reset({ animate: false });
         }
@@ -469,9 +494,9 @@
         setEnabled,
         setSubmitting,
         reset,
-        isConfirming: () => state === 'confirming',
+        isConfirming: () => state === 'confirming' || state === 'ready',
         cancelConfirm: () => {
-          if (state === 'confirming' || state === 'dragging') {
+          if (state === 'confirming' || state === 'dragging' || state === 'ready') {
             track.classList.remove('bb-slide-confirm-anim');
             reset({ animate: true });
             return true;

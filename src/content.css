@@ -631,6 +631,12 @@ section.c-section.bb-reply-modal .bb-slide-send[data-state="confirming"] {
   box-shadow: 0 0 0 2px rgba(50, 184, 198, 0.3), 0 0 16px rgba(50, 184, 198, 0.32);
 }
 
+section.c-section.bb-reply-modal .bb-slide-send[data-state="ready"] {
+  cursor: grabbing;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.32), 0 0 18px rgba(16, 185, 129, 0.42);
+}
+
 section.c-section.bb-reply-modal .bb-slide-send[data-state="confirmed"] {
   cursor: default;
   border-color: #10b981;
@@ -680,6 +686,7 @@ html[data-theme="dark"] .bb-slide-send__fill {
   animation: bb-slide-confirm-sweep 500ms linear forwards;
 }
 
+.bb-slide-send[data-state="ready"] .bb-slide-send__confirm-bar,
 .bb-slide-send[data-state="confirmed"] .bb-slide-send__confirm-bar,
 .bb-slide-send[data-state="submitting"] .bb-slide-send__confirm-bar {
   opacity: 0.95;
@@ -717,6 +724,7 @@ html[data-theme="dark"] .bb-slide-send__label {
 }
 
 .bb-slide-send[data-state="confirming"] .bb-slide-send__label,
+.bb-slide-send[data-state="ready"] .bb-slide-send__label,
 .bb-slide-send[data-state="confirmed"] .bb-slide-send__label,
 .bb-slide-send[data-state="submitting"] .bb-slide-send__label {
   opacity: 0;
@@ -769,6 +777,7 @@ html[data-theme="dark"] .bb-slide-send__label {
 }
 
 .bb-slide-send[data-state="confirming"] .bb-slide-send__status,
+.bb-slide-send[data-state="ready"] .bb-slide-send__status,
 .bb-slide-send[data-state="confirmed"] .bb-slide-send__status,
 .bb-slide-send[data-state="submitting"] .bb-slide-send__status {
   opacity: 1;
@@ -807,6 +816,7 @@ html[data-theme="dark"] .bb-slide-send__label {
   box-shadow: 0 3px 12px rgba(50, 184, 198, 0.6);
 }
 
+.bb-slide-send[data-state="ready"] .bb-slide-send__thumb,
 .bb-slide-send[data-state="confirmed"] .bb-slide-send__thumb {
   background: linear-gradient(135deg, #34d399 0%, #059669 100%);
   box-shadow: 0 2px 12px rgba(16, 185, 129, 0.65);
@@ -873,12 +883,14 @@ html[data-theme="dark"] .bb-slide-send__label {
   transform: scale(0.5);
 }
 
+.bb-slide-send[data-state="ready"] .bb-slide-send__icon--arrow,
 .bb-slide-send[data-state="confirmed"] .bb-slide-send__icon--arrow,
 .bb-slide-send[data-state="submitting"] .bb-slide-send__icon--arrow {
   opacity: 0;
   transform: translateX(4px) scale(0.7);
 }
 
+.bb-slide-send[data-state="ready"] .bb-slide-send__icon--check,
 .bb-slide-send[data-state="confirmed"] .bb-slide-send__icon--check {
   opacity: 1;
   transform: scale(1);
