@@ -1297,11 +1297,15 @@ html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-
   color: #0b1619;
 }
 
-/* Moderator Full-List Dialog (opened when > 6 moderators) */
+/* Moderator Full-List Dialog (opened when > 6 moderators)
+ * Better Baha z-index hierarchy (kept under Bahamut Dialogify 1000 / PhotoSwipe 1500 / Tippy 9999):
+ *   900–940 pills/popovers | 950–956 modals | 960 mod dialog & editor popups (960–964)
+ *   970 @mention | 975 sticker wheel | 980 asset drawer | 985–988 uploader | 990 rename | 992 blacklist dialog
+ */
 .bb-mod-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9600;
+  z-index: 960;
   display: flex;
   align-items: center;
   justify-content: center;

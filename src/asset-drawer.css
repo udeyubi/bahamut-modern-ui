@@ -5,12 +5,14 @@
  *   zero-jump fixed right drawer (non-blocking), smooth cubic-bezier slide.
  * ========================================================= */
 
+/* z-index: 980 — above quick reply (950), quick preview (955), @mention (970), sticker wheel (975);
+ * below image uploader (985–988), rename modal (990), Bahamut Dialogify (1000), PhotoSwipe (1500), Tippy (9999). */
 .bb-asset-drawer {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 10008;
+  z-index: 980;
   display: flex;
   flex-direction: column;
   width: min(392px, 100vw);
@@ -504,11 +506,12 @@ html[data-theme="dark"] .bb-ad-pack-strip {
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
-/* Centered Sticker Rename Modal Dialog (Zero Drawer Layout Jump) */
+/* Centered Sticker Rename Modal Dialog (Zero Drawer Layout Jump)
+ * z-index: 990 — above asset drawer (980) & uploader (985–988); below Bahamut Dialogify (1000) / PhotoSwipe (1500) / Tippy (9999). */
 .bb-ad-rename-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10015;
+  z-index: 990;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1375,13 +1378,15 @@ html.bb-ad-hide-native-comment-btns .reply-input:has(.bb-drawer-comment-btn):has
 
 /* =========================================================
  * Favorite Sticker Arc Wheel (Floating Above Comment Input)
+ * z-index: 975 — above quick reply (950), quick preview (955), @mention (970);
+ * below asset drawer (980), Bahamut Dialogify (1000), PhotoSwipe (1500), Tippy (9999).
  * ========================================================= */
 .bb-sticker-wheel {
   --bb-sw-w: 580px;
   --bb-sw-h: 132px;
   --bb-sw-bubble: 64px;
   position: fixed;
-  z-index: 9800;
+  z-index: 975;
   width: var(--bb-sw-w);
   height: var(--bb-sw-h);
   box-sizing: border-box;

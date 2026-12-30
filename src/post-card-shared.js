@@ -911,6 +911,36 @@
     master.replaceChildren(titleEl, avatarsEl);
   }
 
+  /**
+   * Blur any focused input/textarea outside an opening modal (especially Bahamut's
+   * top search bar `.gsc-input` / `#old_search_input` / `.main-nav input`) and
+   * collapse visible Google CSE autocomplete popups (`table.gssb_c`, e.g. `.gstl_50` /
+   * `.gstl_51`, which float above our modals).
+   */
+  function blurExternalInputOnModalOpen(modalRoot) {
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      activeEl !== document.body &&
+      activeEl !== document.documentElement &&
+      (!modalRoot || !modalRoot.contains(activeEl))
+    ) {
+      const tag = activeEl.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || activeEl.isContentEditable) {
+        try {
+          activeEl.blur();
+        } catch (_) {}
+      }
+    }
+
+    const csePopups = document.querySelectorAll('table.gssb_c');
+    for (const popup of csePopups) {
+      if (getComputedStyle(popup).display !== 'none') {
+        popup.style.display = 'none';
+      }
+    }
+  }
+
   globalThis.BetterBahaShared = {
     previewThreads,
     readThreadSource,
@@ -923,6 +953,7 @@
     buildCommentsHeaderForFooter,
     renderTwitterPost,
     attachModalWheelLock,
+    blurExternalInputOnModalOpen,
     readCachedBooleanSetting,
     writeCachedBooleanSetting,
     readBooleanSetting,

@@ -718,6 +718,7 @@
     let focusRetryTimer = null;
 
     function openModal() {
+      S.blurExternalInputOnModalOpen?.(replySection);
       replySection.classList.add('bb-open');
       document.body.classList.add('bb-reply-modal-open');
       bindIframeControls();

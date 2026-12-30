@@ -592,6 +592,7 @@
     const SINGLE_DIALOG_SELECTOR = '.bb-notice-dialog-backdrop:not(.bb-notice-wall-backdrop)';
 
     function openDialog(urlStr, fallbackTitle, noticeEvent = null) {
+      S.blurExternalInputOnModalOpen?.(backdrop);
       hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
       restoreQuarantinedBackgroundPosts({ syncComments: true, clearDialog: true });
       titleEl.textContent = fallbackTitle || '載入通知中…';
@@ -2614,6 +2615,7 @@
 
     async function openReplyPane(item, { standalone = false } = {}) {
       if (!item?.fetchUrl) return;
+      S.blurExternalInputOnModalOpen?.(backdrop);
       refreshWallOwner();
 
       if (replyCleanupTimer) {
@@ -3139,6 +3141,7 @@
     }
 
     async function openWall({ forceFetch = false } = {}) {
+      S.blurExternalInputOnModalOpen?.(backdrop);
       refreshWallOwner();
       const singleDialogClose = document.querySelector(
         '.bb-notice-dialog-backdrop.bb-open:not(.bb-notice-wall-backdrop) .bb-modal-close'

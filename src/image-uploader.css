@@ -11,12 +11,13 @@
   }
 }
 
-/* ---------- Progress / Result Toast ---------- */
+/* ---------- Progress / Result Toast ----------
+ * Image uploader layers (985–988): above asset drawer (980), below rename modal (990) & Bahamut Dialogify (1000). */
 .bb-img-toast {
   position: fixed;
   right: 20px;
   bottom: 20px;
-  z-index: 10010;
+  z-index: 985;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -98,7 +99,7 @@
 .bb-img-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10011;
+  z-index: 986;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -180,7 +181,7 @@ html[data-theme="dark"] .bb-img-overlay__sub {
 .bb-img-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10012;
+  z-index: 987;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -644,11 +645,12 @@ html[data-theme="dark"] .bb-img-modal__hint {
   color: #a1a1aa;
 }
 
-/* ---------- Lightbox ---------- */
+/* ---------- Lightbox (zooms thumbnails inside .bb-img-modal-backdrop 987) ----------
+ * Kept at 988 so Bahamut Dialogify (1000) / PhotoSwipe (1500) / Tippy (9999) remain accessible above it. */
 .bb-img-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 10013;
+  z-index: 988;
   display: grid;
   place-items: center;
   padding: 24px;
