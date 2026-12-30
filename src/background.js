@@ -27,6 +27,36 @@ const CONTENT_SCRIPTS = [
     runAt: 'document_start'
   },
   {
+    id: 'bb-bg-pattern-css',
+    matches: [
+      'https://forum.gamer.com.tw/B.php*',
+      'https://forum.gamer.com.tw/C.php*',
+      'https://forum.gamer.com.tw/Co.php*'
+    ],
+    css: ['src/bg-pattern.css'],
+    runAt: 'document_start'
+  },
+  {
+    id: 'bb-bg-pattern-js',
+    matches: [
+      'https://forum.gamer.com.tw/B.php*',
+      'https://forum.gamer.com.tw/C.php*',
+      'https://forum.gamer.com.tw/Co.php*'
+    ],
+    js: ['src/bg-pattern-core.js', 'src/bg-pattern.js'],
+    runAt: 'document_start'
+  },
+  {
+    id: 'bb-ambient-effect-js',
+    matches: [
+      'https://forum.gamer.com.tw/B.php*',
+      'https://forum.gamer.com.tw/C.php*',
+      'https://forum.gamer.com.tw/Co.php*'
+    ],
+    js: ['src/ambient-effect-core.js', 'src/ambient-effect-renderer.js', 'src/ambient-effect.js'],
+    runAt: 'document_start'
+  },
+  {
     id: 'bb-post-card-shared-css',
     matches: [
       'https://forum.gamer.com.tw/B.php*',

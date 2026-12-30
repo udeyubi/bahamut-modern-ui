@@ -914,14 +914,27 @@
 
     // Direct quick-post submission for slide-to-send (skips Dialogify.confirm("確定發表?"))
     window.addEventListener('bb:quick-post-direct', (event) => {
-      const notifyValidationFailed = (reason) => {
-        window.dispatchEvent(new CustomEvent('bb:post-validation-failed', { detail: { reason } }));
+      const inlineError = Boolean(event?.detail?.inlineError);
+      const notifyValidationFailed = (reason, message = '') => {
+        window.dispatchEvent(
+          new CustomEvent('bb:post-validation-failed', {
+            detail: { reason, message, inlineError }
+          })
+        );
+      };
+      const alertIfNeeded = (message) => {
+        if (inlineError) return;
+        if (window.Dialogify?.alert) {
+          window.Dialogify.alert(message);
+        } else {
+          window.alert(message);
+        }
       };
 
       const rte = window.bahaRte;
       const frm = document.forms?.frm || document.querySelector('form[name="frm"]');
       if (!rte || !frm) {
-        notifyValidationFailed('missing-editor');
+        notifyValidationFailed('missing-editor', '編輯器尚未就緒');
         return;
       }
 
@@ -934,12 +947,8 @@
       } else {
         const editStyles = editorDoc?.getElementsByClassName('editstyle');
         if (!editStyles || editStyles.length <= 0) {
-          if (window.Dialogify?.alert) {
-            window.Dialogify.alert('請填寫內容');
-          } else {
-            window.alert('請填寫內容');
-          }
-          notifyValidationFailed('empty');
+          alertIfNeeded('請填寫內容');
+          notifyValidationFailed('empty', '請填寫內容');
           return;
         }
         if (typeof window.Bahacode === 'function') {
@@ -963,31 +972,24 @@
 
       const directSubmit = () => {
         if (typeof rte.isEmpty === 'function' && rte.isEmpty()) {
-          if (window.Dialogify?.alert) {
-            window.Dialogify.alert('請填寫內容');
-          } else {
-            window.alert('請填寫內容');
-          }
-          notifyValidationFailed('empty');
+          alertIfNeeded('請填寫內容');
+          notifyValidationFailed('empty', '請填寫內容');
           return;
         }
         if (rte.onpost === 1) {
-          if (window.Dialogify?.alert) {
-            window.Dialogify.alert('處理中，請稍候');
-          } else {
-            window.alert('處理中，請稍候');
-          }
-          notifyValidationFailed('busy');
+          alertIfNeeded('處理中，請稍候');
+          notifyValidationFailed('busy', '處理中，請稍候');
           return;
         }
 
         rte.onpost = 1;
         window.onbeforeunload = null;
+        frm._bbNextSubmitInlineError = inlineError;
         frm.submit();
       };
 
       if (bsn === '60076' && typeof window.ruleflag !== 'undefined' && window.ruleflag === false && typeof window.rulechk === 'function') {
-        notifyValidationFailed('rulechk-pending');
+        notifyValidationFailed('rulechk-pending', '');
         window.rulechk(() => directSubmit());
         return;
       }
@@ -1023,8 +1025,18 @@
 
     try {
       const doc = new DOMParser().parseFromString(html, 'text/html');
+      // Bahamut post2.php system message page renders inside div.frame (with heading "系統訊息" & button "確定")
+      const frameEl = doc.querySelector('.frame');
+      if (frameEl) {
+        const clone = frameEl.cloneNode(true);
+        clone.querySelectorAll('h1, h2, h3, button, a, input, script, style').forEach((n) => n.remove());
+        const frameText = clone.textContent?.replace(/\s+/g, ' ').trim();
+        if (frameText && frameText.length < 300) {
+          return frameText.replace(/^系統訊息\s*/, '').replace(/\s*確定$/, '').trim() || frameText;
+        }
+      }
       const msgEl = doc.querySelector('.MSG-list8C, .BH-lbox, .c-section__main p');
-      const text = msgEl?.textContent?.trim();
+      const text = msgEl?.textContent?.replace(/\s+/g, ' ').trim();
       if (text && text.length < 300) return text;
     } catch (_) {}
 
@@ -1058,6 +1070,8 @@
     frm._bbNoReloadInstalled = true;
 
     frm.submit = async function bbAjaxSubmit() {
+      const inlineError = Boolean(frm._bbNextSubmitInlineError);
+      frm._bbNextSubmitInlineError = false;
       window.dispatchEvent(new CustomEvent('bb:post-submitting'));
 
       try {
@@ -1082,11 +1096,13 @@
         if (!res.ok || !targetUrl) {
           const errMsg = extractErrorMessage(html);
           if (window.bahaRte) window.bahaRte.onpost = 0;
-          window.dispatchEvent(new CustomEvent('bb:post-failed', { detail: { message: errMsg } }));
-          if (window.Dialogify?.alert) {
-            window.Dialogify.alert(errMsg);
-          } else {
-            window.alert(errMsg);
+          window.dispatchEvent(new CustomEvent('bb:post-failed', { detail: { message: errMsg, inlineError } }));
+          if (!inlineError) {
+            if (window.Dialogify?.alert) {
+              window.Dialogify.alert(errMsg);
+            } else {
+              window.alert(errMsg);
+            }
           }
           return;
         }
@@ -1110,11 +1126,13 @@
       } catch (err) {
         if (window.bahaRte) window.bahaRte.onpost = 0;
         const msg = `發文連線失敗：${err?.message || '網路錯誤'}`;
-        window.dispatchEvent(new CustomEvent('bb:post-failed', { detail: { message: msg } }));
-        if (window.Dialogify?.alert) {
-          window.Dialogify.alert(msg);
-        } else {
-          window.alert(msg);
+        window.dispatchEvent(new CustomEvent('bb:post-failed', { detail: { message: msg, inlineError } }));
+        if (!inlineError) {
+          if (window.Dialogify?.alert) {
+            window.Dialogify.alert(msg);
+          } else {
+            window.alert(msg);
+          }
         }
       }
     };
@@ -1480,6 +1498,65 @@
     );
   });
 
+  const PENDING_EDITOR_POST_KEY = 'bb_pending_editor_post_v1';
+
+  function installEditorPostCooldownTracker() {
+    const pathname = location.pathname || '';
+    if (/^\/post2\.php$/i.test(pathname)) {
+      // Landed on post2.php error page instead of redirecting to C.php -> clear pending marker
+      try { sessionStorage.removeItem(PENDING_EDITOR_POST_KEY); } catch (_) {}
+      return;
+    }
+
+    const isLegacyEditor = /^\/post1\.php$/i.test(pathname);
+    const isNewEditor = /^\/post(?:\/|$)/i.test(pathname);
+    if (!isLegacyEditor && !isNewEditor) return;
+
+    // Exclude edit mode (editing an existing post does not trigger Bahamut's 60s new-post cooldown)
+    if (isNewEditor && /\/edit(?:\/|$)/i.test(pathname)) return;
+    if (isLegacyEditor && new URLSearchParams(location.search).get('type') === '3') return;
+
+    const isPost2Form = (form) => {
+      if (!form || typeof form.getAttribute !== 'function') return false;
+      const action = form.getAttribute('action') || form.action || '';
+      if (!/post2\.php/i.test(action)) return false;
+      const typeVal = String(form.elements?.type?.value || form.querySelector?.('input[name="type"]')?.value || '');
+      if (typeVal === '3') return false;
+      return true;
+    };
+
+    const markPending = () => {
+      try {
+        sessionStorage.setItem(
+          PENDING_EDITOR_POST_KEY,
+          JSON.stringify({ ts: Date.now(), path: pathname })
+        );
+      } catch (_) {}
+    };
+
+    if (!window.__bbEditorPostHooked) {
+      window.__bbEditorPostHooked = true;
+      const origSubmit = HTMLFormElement.prototype.submit;
+      if (typeof origSubmit === 'function') {
+        HTMLFormElement.prototype.submit = function bbTrackedFormSubmit() {
+          try {
+            if (isPost2Form(this)) markPending();
+          } catch (_) {}
+          return origSubmit.apply(this, arguments);
+        };
+      }
+      window.addEventListener(
+        'submit',
+        (e) => {
+          try {
+            if (!e.defaultPrevented && isPost2Form(e.target)) markPending();
+          } catch (_) {}
+        },
+        false
+      );
+    }
+  }
+
   if (isPostPage) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initPageBridge, { once: true });
@@ -1491,6 +1568,7 @@
       bindMainPageCommentSorts();
     }, { once: true });
   } else {
+    installEditorPostCooldownTracker();
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', installBookmarkSafetyPatch, { once: true });
     } else {

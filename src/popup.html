@@ -58,6 +58,16 @@
           type="button"
           class="bb-tab"
           role="tab"
+          id="tabBtnPersonalize"
+          aria-selected="false"
+          aria-controls="tabPanelPersonalize"
+          data-tab="personalize"
+          tabindex="-1"
+        >個人化</button>
+        <button
+          type="button"
+          class="bb-tab"
+          role="tab"
           id="tabBtnBlacklist"
           aria-selected="false"
           aria-controls="tabPanelBlacklist"
@@ -123,7 +133,7 @@
           <label class="bb-row" for="slideToSendToggle">
             <div class="bb-row-text">
               <div class="bb-row-title">快速回文右滑送出</div>
-              <div class="bb-row-desc">將送出鈕改為向右滑動並按住 0.5 秒直接發文，未滿放開即取消</div>
+              <div class="bb-row-desc">將送出鈕改為向右滑動並按住 0.5 秒後放開發文，未滿或拉回即取消</div>
             </div>
             <span class="bb-switch">
               <input type="checkbox" id="slideToSendToggle" />
@@ -242,7 +252,341 @@
         </div>
       </div>
 
-      <!-- Tab Panel 2: Blacklist Detector -->
+      <!-- Tab Panel 2: Personalize -->
+      <div
+        class="bb-tab-panel"
+        role="tabpanel"
+        id="tabPanelPersonalize"
+        aria-labelledby="tabBtnPersonalize"
+        data-panel="personalize"
+        hidden
+      >
+        <section class="bb-card" id="bgPatternSection">
+          <div class="bb-card-head bb-bg-head">
+            <span>自訂背景圖片</span>
+            <span class="bb-bg-current-badge" id="bgPatternCurrentLabel">未啟用</span>
+          </div>
+
+          <label class="bb-row" for="bgEnabledToggle">
+            <div class="bb-row-text">
+              <div class="bb-row-title">啟用背景圖片</div>
+              <div class="bb-row-desc">套用於哈啦區列表與文章詳細頁，取代預設單色背景</div>
+            </div>
+            <span class="bb-switch">
+              <input type="checkbox" id="bgEnabledToggle" />
+              <span class="bb-switch-track"></span>
+            </span>
+          </label>
+
+          <div class="bb-blk-sub" id="bgPatternSubSettings" hidden>
+            <div class="bb-bg-custom-block">
+              <div class="bb-bg-preview-wrap">
+                <button type="button" class="bb-bg-preview-box is-empty" id="bgPreviewBox" title="點擊新增背景圖片">
+                  <span class="bb-bg-preview-img" id="bgPreviewImg"></span>
+                  <span class="bb-bg-preview-placeholder" id="bgPreviewPlaceholder">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+                      <circle cx="8.5" cy="9.5" r="1.5"></circle>
+                      <path d="M21 15l-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                    <span>點擊上傳背景圖片（可多選）</span>
+                  </span>
+                </button>
+                <button type="button" class="bb-bg-nav-btn is-prev" id="bgPrevBtn" title="上一張" aria-label="上一張" hidden>‹</button>
+                <button type="button" class="bb-bg-nav-btn is-next" id="bgNextBtn" title="下一張" aria-label="下一張" hidden>›</button>
+                <span class="bb-bg-preview-counter" id="bgPreviewCounter" hidden>1 / 1</span>
+              </div>
+
+              <div class="bb-bg-gallery-grid" id="bgGalleryGrid" hidden></div>
+
+              <div class="bb-sound-file-head">
+                <div class="bb-row-text">
+                  <div class="bb-sound-current" id="bgCustomFileLabel" title="尚未選擇圖片">尚未選擇圖片</div>
+                  <div class="bb-bg-quota-meta" id="bgGalleryMeta">0 / 8 張</div>
+                </div>
+              </div>
+              <div class="bb-sound-file-actions">
+                <input
+                  type="file"
+                  id="bgCustomFileInput"
+                  class="bb-sr-only"
+                  accept="image/*"
+                  multiple
+                />
+                <button type="button" class="bb-btn-secondary" id="bgCustomChooseBtn">新增圖片</button>
+                <button type="button" class="bb-btn-secondary" id="bgCustomClearBtn" disabled>全部清除</button>
+              </div>
+              <div class="bb-sound-hint">支援 PNG / JPG / WebP / GIF / SVG（可多選，上限 8 張，靜態大圖自動壓縮為 WebP）</div>
+              <div class="bb-sound-status" id="bgCustomStatus" role="status" aria-live="polite"></div>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="bgRotateModeSelect">
+                <div class="bb-row-title">輪播方式</div>
+              </label>
+              <select class="bb-select" id="bgRotateModeSelect">
+                <option value="fixed" selected>固定目前這張</option>
+                <option value="per-load">每次進頁隨機</option>
+                <option value="interval">定時自動輪播</option>
+              </select>
+            </div>
+
+            <div class="bb-bg-interval-sub" id="bgIntervalSettings" hidden>
+              <div class="bb-bg-interval-block">
+                <div class="bb-bg-interval-head">
+                  <label class="bb-row-title" for="bgRotateIntervalRange">切換間隔</label>
+                  <span class="bb-bg-interval-val" id="bgRotateIntervalVal">30 秒</span>
+                </div>
+                <div class="bb-bg-step-slider" id="bgRotateIntervalSlider">
+                  <div class="bb-bg-step-track">
+                    <div class="bb-bg-step-fill" id="bgRotateIntervalFill"></div>
+                  </div>
+                  <div class="bb-bg-step-dots" id="bgRotateIntervalDots" aria-hidden="true"></div>
+                  <input
+                    type="range"
+                    class="bb-bg-step-range"
+                    id="bgRotateIntervalRange"
+                    min="0"
+                    max="10"
+                    step="1"
+                    value="5"
+                    aria-label="切換間隔"
+                  />
+                </div>
+                <div class="bb-bg-step-labels" aria-hidden="true">
+                  <span>1秒</span>
+                  <span>30秒</span>
+                  <span>30分</span>
+                </div>
+              </div>
+
+              <label class="bb-row bb-row-compact" for="bgRotateShuffleToggle">
+                <div class="bb-row-text">
+                  <div class="bb-row-title">隨機順序</div>
+                  <div class="bb-row-desc">關閉則依圖庫順序輪流切換</div>
+                </div>
+                <span class="bb-switch">
+                  <input type="checkbox" id="bgRotateShuffleToggle" checked />
+                  <span class="bb-switch-track"></span>
+                </span>
+              </label>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <div class="bb-row-text bb-row-title-inline">
+                <label class="bb-row-title" for="bgCustomFitSelect">顯示方式</label>
+                <a class="bb-bg-credit-link" id="bgRightFillCredit" href="https://home.gamer.com.tw/artwork.php?sn=2803391" target="_blank" rel="noopener noreferrer" title="參考深海異音小屋原作" hidden>深海異音 ↗</a>
+              </div>
+              <select class="bb-select" id="bgCustomFitSelect">
+                <option value="cover" selected>填滿畫面（不重複）</option>
+                <option value="right-fill">靠右補色（異音版本）</option>
+                <option value="contain-fill">完整顯示（不裁切）</option>
+                <option value="tile">重複平鋪</option>
+              </select>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="bgOverlaySelect">
+                <div class="bb-row-title">閱讀遮罩</div>
+              </label>
+              <select class="bb-select" id="bgOverlaySelect">
+                <option value="left-fade" selected>左深右淺（建議）</option>
+                <option value="uniform">均勻柔化</option>
+                <option value="none">無遮罩</option>
+              </select>
+            </div>
+
+            <label class="bb-row bb-row-compact" for="bgMotionToggle">
+              <div class="bb-row-text">
+                <div class="bb-row-title">背景緩慢拉近動畫</div>
+                <div class="bb-row-desc">仿遊戲／動畫載入畫面的緩慢推鏡縮放，單張圖也不單調</div>
+              </div>
+              <span class="bb-switch">
+                <input type="checkbox" id="bgMotionToggle" />
+                <span class="bb-switch-track"></span>
+              </span>
+            </label>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="bgOpacityInput">
+                <div class="bb-row-title">背景強度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="bgOpacityInput"
+                  min="20"
+                  max="100"
+                  step="5"
+                  value="100"
+                  aria-label="背景強度"
+                />
+                <span class="bb-sound-volume-val" id="bgOpacityVal">100%</span>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="bgCardOpacityInput">
+                <div class="bb-row-title">列表與卡片不透明度</div>
+                <div class="bb-row-desc">調低讓背景透進文章與列表；100% 為完全不透明</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="bgCardOpacityInput"
+                  min="35"
+                  max="100"
+                  step="5"
+                  value="78"
+                  aria-label="列表與卡片不透明度"
+                />
+                <span class="bb-sound-volume-val" id="bgCardOpacityVal">78%</span>
+              </div>
+            </div>
+
+            <label class="bb-row bb-row-compact" for="bgCardBlurToggle">
+              <div class="bb-row-text">
+                <div class="bb-row-title">卡片毛玻璃模糊</div>
+                <div class="bb-row-desc">半透明卡片加上背景模糊，維持文字清晰好讀</div>
+              </div>
+              <span class="bb-switch">
+                <input type="checkbox" id="bgCardBlurToggle" checked />
+                <span class="bb-switch-track"></span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section class="bb-card" id="ambientEffectSection">
+          <div class="bb-card-head bb-bg-head">
+            <span>畫面動態特效</span>
+            <span class="bb-bg-current-badge" id="ambientCurrentLabel">未啟用</span>
+          </div>
+
+          <label class="bb-row" for="ambientEnabledToggle">
+            <div class="bb-row-text">
+              <div class="bb-row-title">啟用畫面蓋板特效</div>
+              <div class="bb-row-desc">於哈啦區列表與文章頁疊加動態氛圍效果，獨立背景執行緒不卡頓</div>
+            </div>
+            <span class="bb-switch">
+              <input type="checkbox" id="ambientEnabledToggle" />
+              <span class="bb-switch-track"></span>
+            </span>
+          </label>
+
+          <div class="bb-blk-sub" id="ambientSubSettings" hidden>
+            <div class="bb-ambient-picker-block">
+              <div class="bb-ambient-preview-stage" id="ambientPreviewStage" aria-hidden="true">
+                <canvas class="bb-ambient-preview-canvas" id="ambientPreviewCanvas"></canvas>
+                <span class="bb-ambient-preview-tag" id="ambientPreviewTag">飄雪</span>
+              </div>
+              <div class="bb-ambient-grid" id="ambientEffectGrid" role="radiogroup" aria-label="特效類型">
+                <button type="button" class="bb-ambient-pill is-active" role="radio" aria-checked="true" data-ambient-effect="snow" style="--bb-swatch:#7dd3fc">
+                  <span class="bb-ambient-pill-dot" aria-hidden="true"></span>
+                  <span>飄雪</span>
+                </button>
+                <button type="button" class="bb-ambient-pill" role="radio" aria-checked="false" data-ambient-effect="maple" style="--bb-swatch:#f97316">
+                  <span class="bb-ambient-pill-dot" aria-hidden="true"></span>
+                  <span>楓葉</span>
+                </button>
+                <button type="button" class="bb-ambient-pill" role="radio" aria-checked="false" data-ambient-effect="rain" style="--bb-swatch:#60a5fa">
+                  <span class="bb-ambient-pill-dot" aria-hidden="true"></span>
+                  <span>細雨</span>
+                </button>
+                <button type="button" class="bb-ambient-pill" role="radio" aria-checked="false" data-ambient-effect="sakura" style="--bb-swatch:#f472b6">
+                  <span class="bb-ambient-pill-dot" aria-hidden="true"></span>
+                  <span>櫻花</span>
+                </button>
+                <button type="button" class="bb-ambient-pill" role="radio" aria-checked="false" data-ambient-effect="meteors" style="--bb-swatch:#818cf8">
+                  <span class="bb-ambient-pill-dot" aria-hidden="true"></span>
+                  <span>流星</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <div class="bb-row-text">
+                <div class="bb-row-title">特效精細度</div>
+              </div>
+              <div class="bb-segmented" id="ambientQualitySwitch" role="radiogroup" aria-label="特效精細度">
+                <button type="button" class="bb-segmented-btn" role="radio" aria-checked="false" data-ambient-quality="standard">普通</button>
+                <button type="button" class="bb-segmented-btn is-active" role="radio" aria-checked="true" data-ambient-quality="high">高精細</button>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select">
+              <label class="bb-row-text" for="ambientLayerSelect">
+                <div class="bb-row-title">顯示層級</div>
+              </label>
+              <select class="bb-select" id="ambientLayerSelect">
+                <option value="front" selected>前景蓋板（文章上方）</option>
+                <option value="back">卡片後方（不擋文字）</option>
+              </select>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="ambientDensityInput">
+                <div class="bb-row-title">粒子密度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="ambientDensityInput"
+                  min="20"
+                  max="100"
+                  step="10"
+                  value="60"
+                  aria-label="粒子密度"
+                />
+                <span class="bb-sound-volume-val" id="ambientDensityVal">60%</span>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="ambientSpeedInput">
+                <div class="bb-row-title">飄落速度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="ambientSpeedInput"
+                  min="50"
+                  max="200"
+                  step="10"
+                  value="100"
+                  aria-label="飄落速度"
+                />
+                <span class="bb-sound-volume-val" id="ambientSpeedVal">1.0x</span>
+              </div>
+            </div>
+
+            <div class="bb-row bb-row-select bb-sound-volume-row">
+              <label class="bb-row-text" for="ambientOpacityInput">
+                <div class="bb-row-title">特效透明度</div>
+              </label>
+              <div class="bb-sound-volume-wrap">
+                <input
+                  type="range"
+                  class="bb-sound-range"
+                  id="ambientOpacityInput"
+                  min="20"
+                  max="100"
+                  step="5"
+                  value="75"
+                  aria-label="特效透明度"
+                />
+                <span class="bb-sound-volume-val" id="ambientOpacityVal">75%</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Tab Panel 3: Blacklist Detector -->
       <div
         class="bb-tab-panel"
         role="tabpanel"
@@ -401,6 +745,17 @@
           </label>
 
           <div class="bb-blk-sub" id="adSubSettings">
+            <label class="bb-row bb-row-compact" for="adStickerWheelToggle">
+              <div class="bb-row-text">
+                <div class="bb-row-title">留言時顯示最愛貼圖輪盤</div>
+                <div class="bb-row-desc">聚焦留言框時於上方浮出弧形輪盤，滾輪捲動快速插入最愛貼圖</div>
+              </div>
+              <span class="bb-switch">
+                <input type="checkbox" id="adStickerWheelToggle" checked />
+                <span class="bb-switch-track"></span>
+              </span>
+            </label>
+
             <label class="bb-row bb-row-compact" for="adHideNativeCommentToggle">
               <div class="bb-row-text">
                 <div class="bb-row-title">隱藏原生表情符號、插入圖片按鈕</div>
@@ -505,6 +860,9 @@
 
   <script src="blacklist-core.js"></script>
   <script src="image-uploader-core.js"></script>
+  <script src="bg-pattern-core.js"></script>
+  <script src="ambient-effect-core.js"></script>
+  <script src="ambient-effect-renderer.js"></script>
   <script src="popup.js"></script>
   <script src="update-checker.js"></script>
 </body>

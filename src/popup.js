@@ -2,6 +2,9 @@
 
 const BLK_CORE = globalThis.BahaBlacklistCore;
 const IMG_CORE = globalThis.BahaImageUploaderCore;
+const BG_CORE = globalThis.BahaBgPatternCore;
+const AMBIENT_CORE = globalThis.BahaAmbientEffectCore;
+const AMBIENT_RENDERER_FACTORY = globalThis.BahaAmbientRendererFactory;
 
 const KEYS = {
   enabled: 'bb_enabled',
@@ -14,13 +17,14 @@ const KEYS = {
 };
 
 const ACTIVE_TAB_STORAGE_KEY = 'bb_popup_active_tab';
-const TAB_IDS = ['general', 'blacklist', 'uploader'];
+const TAB_IDS = ['general', 'personalize', 'blacklist', 'uploader'];
 
 const AD_SETTINGS_KEY = 'bb_asset_drawer_settings';
 const AD_DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
   hideNativeCommentBtns: false,
-  recentStickerLimit: 32
+  recentStickerLimit: 32,
+  stickerWheelEnabled: true
 });
 
 const SOUND_SETTINGS_KEY = 'bb_notice_sound_settings';
@@ -81,7 +85,8 @@ function normalizeAdSettings(raw) {
   return {
     enabled: src.enabled !== false,
     hideNativeCommentBtns: Boolean(src.hideNativeCommentBtns),
-    recentStickerLimit: clamped
+    recentStickerLimit: clamped,
+    stickerWheelEnabled: src.stickerWheelEnabled !== false
   };
 }
 
@@ -95,6 +100,54 @@ const pillEnabledToggle = document.getElementById('pillEnabledToggle');
 const pillSubSettings = document.getElementById('pillSubSettings');
 const pillCompactToggle = document.getElementById('pillCompactToggle');
 const subSettingsSection = document.getElementById('subSettingsSection');
+const bgPatternSection = document.getElementById('bgPatternSection');
+const bgPatternCurrentLabel = document.getElementById('bgPatternCurrentLabel');
+const bgEnabledToggle = document.getElementById('bgEnabledToggle');
+const bgPatternSubSettings = document.getElementById('bgPatternSubSettings');
+const bgPreviewBox = document.getElementById('bgPreviewBox');
+const bgPreviewImg = document.getElementById('bgPreviewImg');
+const bgPrevBtn = document.getElementById('bgPrevBtn');
+const bgNextBtn = document.getElementById('bgNextBtn');
+const bgPreviewCounter = document.getElementById('bgPreviewCounter');
+const bgGalleryGrid = document.getElementById('bgGalleryGrid');
+const bgGalleryMeta = document.getElementById('bgGalleryMeta');
+const bgCustomFileLabel = document.getElementById('bgCustomFileLabel');
+const bgCustomFileInput = document.getElementById('bgCustomFileInput');
+const bgCustomChooseBtn = document.getElementById('bgCustomChooseBtn');
+const bgCustomClearBtn = document.getElementById('bgCustomClearBtn');
+const bgRotateModeSelect = document.getElementById('bgRotateModeSelect');
+const bgIntervalSettings = document.getElementById('bgIntervalSettings');
+const bgRotateIntervalRange = document.getElementById('bgRotateIntervalRange');
+const bgRotateIntervalVal = document.getElementById('bgRotateIntervalVal');
+const bgRotateIntervalFill = document.getElementById('bgRotateIntervalFill');
+const bgRotateIntervalDots = document.getElementById('bgRotateIntervalDots');
+const bgRotateShuffleToggle = document.getElementById('bgRotateShuffleToggle');
+const bgCustomFitSelect = document.getElementById('bgCustomFitSelect');
+const bgRightFillCredit = document.getElementById('bgRightFillCredit');
+const bgOverlaySelect = document.getElementById('bgOverlaySelect');
+const bgMotionToggle = document.getElementById('bgMotionToggle');
+const bgOpacityInput = document.getElementById('bgOpacityInput');
+const bgOpacityVal = document.getElementById('bgOpacityVal');
+const bgCardOpacityInput = document.getElementById('bgCardOpacityInput');
+const bgCardOpacityVal = document.getElementById('bgCardOpacityVal');
+const bgCardBlurToggle = document.getElementById('bgCardBlurToggle');
+const bgCustomStatus = document.getElementById('bgCustomStatus');
+const ambientEffectSection = document.getElementById('ambientEffectSection');
+const ambientCurrentLabel = document.getElementById('ambientCurrentLabel');
+const ambientEnabledToggle = document.getElementById('ambientEnabledToggle');
+const ambientSubSettings = document.getElementById('ambientSubSettings');
+const ambientPreviewStage = document.getElementById('ambientPreviewStage');
+const ambientPreviewCanvas = document.getElementById('ambientPreviewCanvas');
+const ambientPreviewTag = document.getElementById('ambientPreviewTag');
+const ambientEffectGrid = document.getElementById('ambientEffectGrid');
+const ambientQualitySwitch = document.getElementById('ambientQualitySwitch');
+const ambientLayerSelect = document.getElementById('ambientLayerSelect');
+const ambientDensityInput = document.getElementById('ambientDensityInput');
+const ambientDensityVal = document.getElementById('ambientDensityVal');
+const ambientSpeedInput = document.getElementById('ambientSpeedInput');
+const ambientSpeedVal = document.getElementById('ambientSpeedVal');
+const ambientOpacityInput = document.getElementById('ambientOpacityInput');
+const ambientOpacityVal = document.getElementById('ambientOpacityVal');
 const noticeSoundSection = document.getElementById('noticeSoundSection');
 const noticeSoundEnabledToggle = document.getElementById('noticeSoundEnabledToggle');
 const noticeSoundSubSettings = document.getElementById('noticeSoundSubSettings');
@@ -112,6 +165,7 @@ const uploaderSection = document.getElementById('uploaderSection');
 const assetDrawerSection = document.getElementById('assetDrawerSection');
 const adEnabledToggle = document.getElementById('adEnabledToggle');
 const adSubSettings = document.getElementById('adSubSettings');
+const adStickerWheelToggle = document.getElementById('adStickerWheelToggle');
 const adHideNativeCommentToggle = document.getElementById('adHideNativeCommentToggle');
 const adRecentLimitInput = document.getElementById('adRecentLimitInput');
 const reloadBanner = document.getElementById('reloadBanner');
@@ -164,6 +218,31 @@ let blkSettings = { ...BLK_CORE.DEFAULT_SETTINGS };
 let blkCacheSnapshot = {};
 let imgSettings = { ...(IMG_CORE?.DEFAULT_SETTINGS || { enabled: true }) };
 let adSettings = { ...AD_DEFAULT_SETTINGS };
+let bgSettings = BG_CORE
+  ? { ...BG_CORE.DEFAULT_SETTINGS }
+  : {
+      enabled: false,
+      fitMode: 'cover',
+      overlay: 'left-fade',
+      bgOpacity: 100,
+      cardOpacity: 78,
+      cardBlur: true,
+      motionEffect: false,
+      rotateMode: 'fixed',
+      rotateIntervalSec: 30,
+      rotateShuffle: true,
+      activeImageId: ''
+    };
+let bgGallerySnapshot = [];
+let bgStatusTimer = null;
+let ambientSettings = AMBIENT_CORE
+  ? { ...AMBIENT_CORE.DEFAULT_SETTINGS }
+  : { enabled: false, effect: 'snow', quality: 'high', layer: 'front', density: 60, speed: 100, opacity: 75 };
+let ambientPreviewRenderer = null;
+let ambientPreviewCtx = null;
+let ambientPreviewRaf = 0;
+let ambientPreviewLastMs = 0;
+let ambientPreviewSimT = 12;
 let soundSettings = { ...SOUND_DEFAULT_SETTINGS };
 let customSoundSnapshot = null;
 let soundStatusTimer = null;
@@ -190,6 +269,7 @@ function activateTab(tabId, { focus = false, persist = true } = {}) {
   for (const panel of tabPanels) {
     panel.hidden = panel.dataset.panel !== nextId;
   }
+  syncAmbientPreviewPlayback?.();
   if (persist) {
     try {
       localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, nextId);
@@ -223,10 +303,498 @@ tabButtons.forEach((btn, idx) => {
 
 function syncSubSettingsDisabled(enabled) {
   subSettingsSection?.classList.toggle('is-disabled', !enabled);
+  bgPatternSection?.classList.toggle('is-disabled', !enabled);
+  ambientEffectSection?.classList.toggle('is-disabled', !enabled);
   noticeSoundSection?.classList.toggle('is-disabled', !enabled);
   blacklistSection?.classList.toggle('is-disabled', !enabled);
   uploaderSection?.classList.toggle('is-disabled', !enabled);
   assetDrawerSection?.classList.toggle('is-disabled', !enabled);
+}
+
+// ---------- Ambient Overlay Effect Settings & Live Mini Preview ----------
+function isPopupDarkMode() {
+  try {
+    return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches !== false;
+  } catch (_) {
+    return true;
+  }
+}
+
+function stopAmbientPreview() {
+  if (ambientPreviewRaf) {
+    cancelAnimationFrame(ambientPreviewRaf);
+    ambientPreviewRaf = 0;
+  }
+  ambientPreviewLastMs = 0;
+}
+
+function configureAmbientPreview() {
+  if (!AMBIENT_CORE || !AMBIENT_RENDERER_FACTORY || !ambientPreviewCanvas || !ambientPreviewStage) return false;
+  const rect = ambientPreviewStage.getBoundingClientRect();
+  const w = Math.max(180, Math.round(rect.width || 292));
+  const h = Math.max(60, Math.round(rect.height || 76));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const bw = Math.round(w * dpr);
+  const bh = Math.round(h * dpr);
+
+  if (ambientPreviewCanvas.width !== bw || ambientPreviewCanvas.height !== bh) {
+    ambientPreviewCanvas.width = bw;
+    ambientPreviewCanvas.height = bh;
+  }
+  if (!ambientPreviewCtx) {
+    ambientPreviewCtx = ambientPreviewCanvas.getContext('2d', { alpha: true });
+  }
+  if (!ambientPreviewCtx) return false;
+  ambientPreviewCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if (!ambientPreviewRenderer) {
+    ambientPreviewRenderer = AMBIENT_RENDERER_FACTORY(
+      (sw, sh) => {
+        const c = document.createElement('canvas');
+        c.width = sw;
+        c.height = sh;
+        return c;
+      },
+      { miniPreview: true }
+    );
+  }
+
+  const meta = AMBIENT_CORE.getEffectMeta(ambientSettings.effect);
+  const qualityText = ambientSettings.quality === 'standard' ? '普通' : '高精細';
+  ambientPreviewStage.style.background = meta.backdropDark;
+  if (ambientPreviewTag) {
+    ambientPreviewTag.textContent = `${meta.label} · ${qualityText}`;
+  }
+
+  ambientPreviewRenderer.configure({
+    viewW: w,
+    viewH: h,
+    isDark: true,
+    quality: ambientSettings.quality,
+    seed: 20261230,
+    effect: ambientSettings.effect,
+    density: ambientSettings.density
+  });
+  return true;
+}
+
+function tickAmbientPreview(nowMs) {
+  ambientPreviewRaf = 0;
+  if (!ambientSettings.enabled || !ambientPreviewRenderer || !ambientPreviewCtx) return;
+  const panel = document.getElementById('tabPanelPersonalize');
+  if (panel?.hidden) return;
+
+  const dt = ambientPreviewLastMs ? Math.min(0.05, Math.max(0.001, (nowMs - ambientPreviewLastMs) / 1000)) : 0.016;
+  ambientPreviewLastMs = nowMs;
+  const speedMul = ambientSettings.speed / 100;
+  ambientPreviewSimT += dt * speedMul;
+  ambientPreviewRenderer.render(ambientPreviewCtx, ambientPreviewSimT, dt, speedMul, ambientSettings.opacity);
+  ambientPreviewRaf = requestAnimationFrame(tickAmbientPreview);
+}
+
+function syncAmbientPreviewPlayback() {
+  const panel = document.getElementById('tabPanelPersonalize');
+  const visible = Boolean(ambientSettings.enabled && panel && !panel.hidden);
+  if (!visible) {
+    stopAmbientPreview();
+    return;
+  }
+  if (!configureAmbientPreview()) return;
+  if (!ambientPreviewRaf) {
+    ambientPreviewLastMs = 0;
+    ambientPreviewRenderer.render(ambientPreviewCtx, ambientPreviewSimT, 0, ambientSettings.speed / 100, ambientSettings.opacity);
+    ambientPreviewRaf = requestAnimationFrame(tickAmbientPreview);
+  }
+}
+
+function renderAmbientSettings(nextSettings) {
+  if (!AMBIENT_CORE) return;
+  ambientSettings = AMBIENT_CORE.normalizeSettings(nextSettings);
+
+  if (ambientEnabledToggle) ambientEnabledToggle.checked = ambientSettings.enabled;
+  if (ambientSubSettings) ambientSubSettings.hidden = !ambientSettings.enabled;
+  if (ambientLayerSelect) ambientLayerSelect.value = ambientSettings.layer;
+  if (ambientDensityInput) ambientDensityInput.value = String(ambientSettings.density);
+  if (ambientDensityVal) ambientDensityVal.textContent = `${ambientSettings.density}%`;
+  if (ambientSpeedInput) ambientSpeedInput.value = String(ambientSettings.speed);
+  if (ambientSpeedVal) ambientSpeedVal.textContent = AMBIENT_CORE.formatSpeed(ambientSettings.speed);
+  if (ambientOpacityInput) ambientOpacityInput.value = String(ambientSettings.opacity);
+  if (ambientOpacityVal) ambientOpacityVal.textContent = `${ambientSettings.opacity}%`;
+
+  if (ambientEffectGrid) {
+    for (const pill of ambientEffectGrid.querySelectorAll('[data-ambient-effect]')) {
+      const isSelected = pill.dataset.ambientEffect === ambientSettings.effect;
+      pill.classList.toggle('is-active', isSelected);
+      pill.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+    }
+  }
+
+  if (ambientQualitySwitch) {
+    for (const btn of ambientQualitySwitch.querySelectorAll('[data-ambient-quality]')) {
+      const isSelected = btn.dataset.ambientQuality === ambientSettings.quality;
+      btn.classList.toggle('is-active', isSelected);
+      btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+    }
+  }
+
+  if (ambientCurrentLabel) {
+    if (ambientSettings.enabled) {
+      const meta = AMBIENT_CORE.getEffectMeta(ambientSettings.effect);
+      ambientCurrentLabel.textContent = meta.label;
+      ambientCurrentLabel.classList.add('is-active');
+    } else {
+      ambientCurrentLabel.textContent = '未啟用';
+      ambientCurrentLabel.classList.remove('is-active');
+    }
+  }
+
+  syncAmbientPreviewPlayback();
+}
+
+function saveAmbientSettings(patch) {
+  if (!AMBIENT_CORE) return;
+  const next = AMBIENT_CORE.normalizeSettings({ ...ambientSettings, ...patch });
+  renderAmbientSettings(next);
+  chrome.storage.sync.set({ [AMBIENT_CORE.SETTINGS_KEY]: next });
+}
+
+// ---------- Custom Background Image Settings ----------
+function showBgCustomStatus(message, { isError = false, duration = 3200 } = {}) {
+  if (!bgCustomStatus) return;
+  bgCustomStatus.textContent = message;
+  bgCustomStatus.classList.toggle('is-error', Boolean(isError));
+  if (bgStatusTimer) clearTimeout(bgStatusTimer);
+  if (message && duration > 0) {
+    bgStatusTimer = setTimeout(() => {
+      bgCustomStatus.textContent = '';
+      bgCustomStatus.classList.remove('is-error');
+      bgStatusTimer = null;
+    }, duration);
+  }
+}
+
+function getActiveBgImage() {
+  if (!bgGallerySnapshot.length) return null;
+  if (bgSettings.activeImageId) {
+    const found = bgGallerySnapshot.find((img) => img.id === bgSettings.activeImageId);
+    if (found) return found;
+  }
+  return bgGallerySnapshot[0];
+}
+
+function updateBgPreviewBox() {
+  if (!bgPreviewBox || !bgPreviewImg) return;
+  const activeImg = getActiveBgImage();
+  const total = bgGallerySnapshot.length;
+  const activeIdx = activeImg ? bgGallerySnapshot.findIndex((i) => i.id === activeImg.id) : -1;
+
+  if (bgPrevBtn) bgPrevBtn.hidden = total < 2;
+  if (bgNextBtn) bgNextBtn.hidden = total < 2;
+  if (bgPreviewCounter) {
+    bgPreviewCounter.hidden = total < 2;
+    if (total >= 2) bgPreviewCounter.textContent = `${activeIdx + 1} / ${total}`;
+  }
+
+  if (activeImg?.dataUrl) {
+    bgPreviewBox.classList.remove('is-empty');
+    if (bgSettings.fitMode === 'right-fill') {
+      const ar = (activeImg.width > 0 && activeImg.height > 0)
+        ? (activeImg.width / activeImg.height)
+        : 1.7778;
+      const fillRgb = activeImg.leftEdgeColor || 'rgb(17, 17, 17)';
+      const rgbInner = fillRgb.replace(/^rgb\(|\)$/g, '').trim();
+      const imgW = Math.round(92 * ar);
+      const feather = Math.min(48, Math.round(imgW * 0.3));
+      const featherGrad = `linear-gradient(to left, rgba(${rgbInner}, 0) 0, rgba(${rgbInner}, 0) ${Math.max(0, imgW - feather)}px, rgba(${rgbInner}, 0.35) ${Math.max(0, imgW - Math.round(feather * 0.55))}px, rgba(${rgbInner}, 0.8) ${Math.max(0, imgW - Math.round(feather * 0.2))}px, rgba(${rgbInner}, 1) ${imgW + 1}px, rgba(${rgbInner}, 1) 100%)`;
+      bgPreviewImg.style.backgroundImage = `${featherGrad}, url("${activeImg.dataUrl}")`;
+      bgPreviewImg.style.backgroundSize = '100% 100%, auto 100%';
+      bgPreviewImg.style.backgroundRepeat = 'no-repeat, no-repeat';
+      bgPreviewImg.style.backgroundPosition = '0 0, right center';
+      bgPreviewImg.style.backgroundColor = fillRgb;
+    } else if (bgSettings.fitMode === 'contain-fill') {
+      bgPreviewImg.style.backgroundImage = `url("${activeImg.dataUrl}")`;
+      bgPreviewImg.style.backgroundSize = 'contain';
+      bgPreviewImg.style.backgroundRepeat = 'no-repeat';
+      bgPreviewImg.style.backgroundPosition = 'center center';
+      bgPreviewImg.style.backgroundColor = activeImg.edgeColor || 'transparent';
+    } else if (bgSettings.fitMode === 'tile') {
+      bgPreviewImg.style.backgroundImage = `url("${activeImg.dataUrl}")`;
+      bgPreviewImg.style.backgroundSize = '48px auto';
+      bgPreviewImg.style.backgroundRepeat = 'repeat';
+      bgPreviewImg.style.backgroundPosition = '0 0';
+      bgPreviewImg.style.backgroundColor = 'transparent';
+    } else {
+      bgPreviewImg.style.backgroundImage = `url("${activeImg.dataUrl}")`;
+      bgPreviewImg.style.backgroundSize = 'cover';
+      bgPreviewImg.style.backgroundRepeat = 'no-repeat';
+      bgPreviewImg.style.backgroundPosition = 'center center';
+      bgPreviewImg.style.backgroundColor = 'transparent';
+    }
+    bgPreviewImg.style.opacity = String(bgSettings.bgOpacity / 100);
+  } else {
+    bgPreviewBox.classList.add('is-empty');
+    bgPreviewImg.style.backgroundImage = 'none';
+    bgPreviewImg.style.backgroundColor = 'transparent';
+    bgPreviewImg.style.opacity = '1';
+  }
+}
+
+function updateBgStatusBadge() {
+  if (!bgPatternCurrentLabel) return;
+  if (!bgSettings.enabled) {
+    bgPatternCurrentLabel.textContent = '未啟用';
+  } else if (bgGallerySnapshot.length > 1 && bgSettings.rotateMode !== 'fixed') {
+    bgPatternCurrentLabel.textContent = `輪播中 (${bgGallerySnapshot.length})`;
+  } else if (bgGallerySnapshot.length) {
+    bgPatternCurrentLabel.textContent = '已套用';
+  } else {
+    bgPatternCurrentLabel.textContent = '待選擇圖片';
+  }
+}
+
+function renderBgGalleryGrid() {
+  if (!BG_CORE || !bgGalleryGrid) return;
+  const total = bgGallerySnapshot.length;
+  bgGalleryGrid.hidden = total === 0;
+  bgGalleryGrid.replaceChildren();
+
+  const activeImg = getActiveBgImage();
+  for (const item of bgGallerySnapshot) {
+    const tile = document.createElement('div');
+    tile.className = 'bb-bg-thumb';
+    if (activeImg && activeImg.id === item.id) tile.classList.add('is-active');
+    tile.dataset.imageId = item.id;
+    tile.setAttribute('role', 'button');
+    tile.tabIndex = 0;
+    tile.title = item.name;
+
+    const imgEl = document.createElement('img');
+    imgEl.className = 'bb-bg-thumb-img';
+    imgEl.src = item.dataUrl;
+    imgEl.alt = item.name;
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'bb-bg-thumb-del';
+    delBtn.title = `移除 ${item.name}`;
+    delBtn.setAttribute('aria-label', `移除 ${item.name}`);
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeBgImageById(item.id);
+    });
+
+    tile.addEventListener('click', () => {
+      saveBgSettings({ activeImageId: item.id });
+    });
+    tile.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        saveBgSettings({ activeImageId: item.id });
+      }
+    });
+
+    tile.append(imgEl, delBtn);
+    bgGalleryGrid.appendChild(tile);
+  }
+
+  if (total > 0 && total < BG_CORE.MAX_IMAGES) {
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'bb-bg-thumb bb-bg-thumb-add';
+    addBtn.title = '新增背景圖片';
+    addBtn.setAttribute('aria-label', '新增背景圖片');
+    addBtn.textContent = '+';
+    addBtn.addEventListener('click', () => bgCustomFileInput?.click());
+    bgGalleryGrid.appendChild(addBtn);
+  }
+}
+
+function renderBgFileSummary() {
+  if (!BG_CORE) return;
+  const activeImg = getActiveBgImage();
+  const total = bgGallerySnapshot.length;
+  const totalBytes = BG_CORE.getGalleryTotalBytes(bgGallerySnapshot);
+
+  if (bgCustomFileLabel) {
+    if (activeImg) {
+      const sizeStr = BG_CORE.formatFileSize(activeImg.size);
+      const dimStr = activeImg.width && activeImg.height ? `${activeImg.width}×${activeImg.height}` : '';
+      const meta = [dimStr, sizeStr].filter(Boolean).join(' · ');
+      const label = meta ? `${activeImg.name} (${meta})` : activeImg.name;
+      bgCustomFileLabel.textContent = label;
+      bgCustomFileLabel.title = label;
+    } else {
+      bgCustomFileLabel.textContent = '尚未選擇圖片';
+      bgCustomFileLabel.title = '尚未選擇圖片';
+    }
+  }
+  if (bgGalleryMeta) {
+    const totalSizeStr = totalBytes ? ` · ${BG_CORE.formatFileSize(totalBytes)}` : '';
+    bgGalleryMeta.textContent = `${total} / ${BG_CORE.MAX_IMAGES} 張${totalSizeStr}`;
+  }
+  if (bgCustomChooseBtn) {
+    bgCustomChooseBtn.disabled = total >= BG_CORE.MAX_IMAGES;
+    bgCustomChooseBtn.textContent = total >= BG_CORE.MAX_IMAGES ? '已達上限' : '新增圖片';
+  }
+  if (bgCustomClearBtn) {
+    bgCustomClearBtn.disabled = total === 0;
+  }
+}
+
+function buildBgIntervalDots() {
+  if (!BG_CORE || !bgRotateIntervalDots) return;
+  bgRotateIntervalDots.replaceChildren();
+  const steps = BG_CORE.ROTATE_INTERVAL_STEPS;
+  if (bgRotateIntervalRange) {
+    bgRotateIntervalRange.min = '0';
+    bgRotateIntervalRange.max = String(steps.length - 1);
+  }
+  for (let i = 0; i < steps.length; i++) {
+    const dot = document.createElement('span');
+    dot.className = 'bb-bg-step-dot';
+    dot.dataset.stepIndex = String(i);
+    bgRotateIntervalDots.appendChild(dot);
+  }
+}
+
+function renderBgIntervalSlider(sec) {
+  if (!BG_CORE) return;
+  const steps = BG_CORE.ROTATE_INTERVAL_STEPS;
+  const snapped = BG_CORE.snapIntervalSec(sec);
+  const idx = Math.max(0, steps.indexOf(snapped));
+  const pct = steps.length > 1 ? (idx / (steps.length - 1)) * 100 : 0;
+
+  if (bgRotateIntervalRange) bgRotateIntervalRange.value = String(idx);
+  if (bgRotateIntervalVal) bgRotateIntervalVal.textContent = BG_CORE.formatIntervalSec(snapped);
+  if (bgRotateIntervalFill) bgRotateIntervalFill.style.width = `${pct}%`;
+  if (bgRotateIntervalDots) {
+    for (const dot of bgRotateIntervalDots.querySelectorAll('.bb-bg-step-dot')) {
+      dot.classList.toggle('is-filled', Number(dot.dataset.stepIndex) <= idx);
+    }
+  }
+}
+
+buildBgIntervalDots();
+
+function renderBgSettings(nextSettings) {
+  if (!BG_CORE) return;
+  bgSettings = BG_CORE.normalizeSettings(nextSettings);
+
+  if (bgEnabledToggle) bgEnabledToggle.checked = bgSettings.enabled;
+  if (bgPatternSubSettings) bgPatternSubSettings.hidden = !bgSettings.enabled;
+  if (bgRotateModeSelect) bgRotateModeSelect.value = bgSettings.rotateMode;
+  if (bgIntervalSettings) bgIntervalSettings.hidden = bgSettings.rotateMode !== 'interval';
+  renderBgIntervalSlider(bgSettings.rotateIntervalSec);
+  if (bgRotateShuffleToggle) bgRotateShuffleToggle.checked = bgSettings.rotateShuffle;
+  if (bgCustomFitSelect) bgCustomFitSelect.value = bgSettings.fitMode;
+  if (bgRightFillCredit) bgRightFillCredit.hidden = bgSettings.fitMode !== 'right-fill';
+  if (bgOverlaySelect) bgOverlaySelect.value = bgSettings.overlay;
+  if (bgMotionToggle) bgMotionToggle.checked = bgSettings.motionEffect;
+  if (bgOpacityInput) bgOpacityInput.value = String(bgSettings.bgOpacity);
+  if (bgOpacityVal) bgOpacityVal.textContent = `${bgSettings.bgOpacity}%`;
+  if (bgCardOpacityInput) bgCardOpacityInput.value = String(bgSettings.cardOpacity);
+  if (bgCardOpacityVal) bgCardOpacityVal.textContent = `${bgSettings.cardOpacity}%`;
+  if (bgCardBlurToggle) bgCardBlurToggle.checked = bgSettings.cardBlur;
+
+  updateBgStatusBadge();
+  updateBgPreviewBox();
+  renderBgGalleryGrid();
+  renderBgFileSummary();
+}
+
+function renderBgGallery(rawGallery, legacySingle) {
+  if (!BG_CORE) return;
+  bgGallerySnapshot = BG_CORE.normalizeGallery(rawGallery, legacySingle);
+  updateBgStatusBadge();
+  updateBgPreviewBox();
+  renderBgGalleryGrid();
+  renderBgFileSummary();
+}
+
+function saveBgSettings(patch) {
+  if (!BG_CORE) return;
+  const next = BG_CORE.normalizeSettings({ ...bgSettings, ...patch });
+  renderBgSettings(next);
+  chrome.storage.sync.set({ [BG_CORE.SETTINGS_KEY]: next });
+}
+
+function persistBgGallery(nextGallery, nextSettingsPatch, statusMsg) {
+  if (!BG_CORE) return;
+  chrome.storage.local.set({ [BG_CORE.GALLERY_KEY]: nextGallery }, () => {
+    if (chrome.runtime.lastError) {
+      showBgCustomStatus('儲存圖庫失敗（可能超過本機儲存空間）', { isError: true });
+      return;
+    }
+    chrome.storage.local.remove(BG_CORE.CUSTOM_IMAGE_KEY);
+    renderBgGallery(nextGallery, null);
+    if (nextSettingsPatch) saveBgSettings(nextSettingsPatch);
+    if (statusMsg) showBgCustomStatus(statusMsg);
+  });
+}
+
+function removeBgImageById(id) {
+  const next = bgGallerySnapshot.filter((item) => item.id !== id);
+  const patch = {};
+  if (!next.length) {
+    patch.enabled = false;
+    patch.activeImageId = '';
+  } else if (bgSettings.activeImageId === id) {
+    patch.activeImageId = next[0].id;
+  }
+  persistBgGallery(next, patch, next.length ? '已移除圖片' : '已清除全部圖片');
+}
+
+function stepBgPreview(delta) {
+  if (bgGallerySnapshot.length < 2) return;
+  const activeImg = getActiveBgImage();
+  const idx = activeImg ? bgGallerySnapshot.findIndex((i) => i.id === activeImg.id) : 0;
+  const nextIdx = (idx + delta + bgGallerySnapshot.length) % bgGallerySnapshot.length;
+  saveBgSettings({ activeImageId: bgGallerySnapshot[nextIdx].id });
+}
+
+async function handleBgCustomFilesSelected(files) {
+  if (!BG_CORE || !files?.length) return;
+  const slotsLeft = BG_CORE.MAX_IMAGES - bgGallerySnapshot.length;
+  if (slotsLeft <= 0) {
+    showBgCustomStatus(`最多可儲存 ${BG_CORE.MAX_IMAGES} 張背景圖片，請先移除舊圖`, { isError: true });
+    return;
+  }
+
+  const queue = Array.from(files).slice(0, slotsLeft);
+  const nextGallery = [...bgGallerySnapshot];
+  let totalBytes = BG_CORE.getGalleryTotalBytes(nextGallery);
+  let addedCount = 0;
+  let lastAddedId = '';
+  let lastErr = '';
+
+  showBgCustomStatus(`處理圖片中 (0/${queue.length})…`, { duration: 0 });
+  for (let i = 0; i < queue.length; i++) {
+    try {
+      const record = await BG_CORE.processImageFile(queue[i]);
+      if (totalBytes + record.size > BG_CORE.MAX_GALLERY_BYTES) {
+        lastErr = '圖庫總容量已接近上限，部分圖片未加入';
+        break;
+      }
+      nextGallery.push(record);
+      totalBytes += record.size;
+      addedCount++;
+      lastAddedId = record.id;
+      showBgCustomStatus(`處理圖片中 (${i + 1}/${queue.length})…`, { duration: 0 });
+    } catch (err) {
+      lastErr = err?.message || '部分圖片處理失敗';
+    }
+  }
+
+  if (!addedCount) {
+    showBgCustomStatus(lastErr || '無法加入圖片', { isError: true });
+    return;
+  }
+
+  const msg = lastErr
+    ? `已加入 ${addedCount} 張（${lastErr}）`
+    : `已加入 ${addedCount} 張背景圖片`;
+  persistBgGallery(nextGallery, { enabled: true, activeImageId: lastAddedId }, msg);
 }
 
 function showSoundStatus(message, { isError = false, duration = 3200 } = {}) {
@@ -525,6 +1093,7 @@ async function handleCustomSoundFileSelected(file) {
 function renderAdSettings(nextSettings) {
   adSettings = normalizeAdSettings(nextSettings);
   if (adEnabledToggle) adEnabledToggle.checked = adSettings.enabled;
+  if (adStickerWheelToggle) adStickerWheelToggle.checked = adSettings.stickerWheelEnabled;
   if (adHideNativeCommentToggle) adHideNativeCommentToggle.checked = adSettings.hideNativeCommentBtns;
   if (adRecentLimitInput) adRecentLimitInput.value = String(adSettings.recentStickerLimit);
   if (adSubSettings) adSubSettings.hidden = !adSettings.enabled;
@@ -926,6 +1495,8 @@ chrome.storage.sync.get(
     [BLK_CORE.SETTINGS_KEY]: BLK_CORE.DEFAULT_SETTINGS,
     [AD_SETTINGS_KEY]: AD_DEFAULT_SETTINGS,
     [SOUND_SETTINGS_KEY]: SOUND_DEFAULT_SETTINGS,
+    ...(BG_CORE ? { [BG_CORE.SETTINGS_KEY]: BG_CORE.DEFAULT_SETTINGS } : {}),
+    ...(AMBIENT_CORE ? { [AMBIENT_CORE.SETTINGS_KEY]: AMBIENT_CORE.DEFAULT_SETTINGS } : {}),
     ...(IMG_CORE ? { [IMG_CORE.SETTINGS_KEY]: IMG_CORE.DEFAULT_SETTINGS } : {})
   },
   (res) => {
@@ -940,6 +1511,12 @@ chrome.storage.sync.get(
     if (pillSubSettings) pillSubSettings.hidden = !pillEnabled;
     if (pillCompactToggle) pillCompactToggle.checked = Boolean(res[KEYS.pillCompact]);
     syncSubSettingsDisabled(initialEnabled);
+    if (BG_CORE) {
+      renderBgSettings(res[BG_CORE.SETTINGS_KEY]);
+    }
+    if (AMBIENT_CORE) {
+      renderAmbientSettings(res[AMBIENT_CORE.SETTINGS_KEY]);
+    }
     renderSoundSettings(res[SOUND_SETTINGS_KEY]);
     renderBlacklistSettings(res[BLK_CORE.SETTINGS_KEY]);
     renderAdSettings(res[AD_SETTINGS_KEY]);
@@ -949,10 +1526,16 @@ chrome.storage.sync.get(
   }
 );
 
-chrome.storage.local.get(SOUND_CUSTOM_KEY, (res) => {
-  if (chrome.runtime.lastError) return;
-  renderCustomSoundMeta(res?.[SOUND_CUSTOM_KEY]);
-});
+chrome.storage.local.get(
+  BG_CORE ? [SOUND_CUSTOM_KEY, BG_CORE.GALLERY_KEY, BG_CORE.CUSTOM_IMAGE_KEY] : [SOUND_CUSTOM_KEY],
+  (res) => {
+    if (chrome.runtime.lastError) return;
+    renderCustomSoundMeta(res?.[SOUND_CUSTOM_KEY]);
+    if (BG_CORE) {
+      renderBgGallery(res?.[BG_CORE.GALLERY_KEY], res?.[BG_CORE.CUSTOM_IMAGE_KEY]);
+    }
+  }
+);
 
 if (imgHistoryStore) {
   imgHistoryStore
@@ -1044,6 +1627,18 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes[SOUND_CUSTOM_KEY]) {
     renderCustomSoundMeta(changes[SOUND_CUSTOM_KEY].newValue);
   }
+  if (areaName === 'local' && BG_CORE && (changes[BG_CORE.GALLERY_KEY] || changes[BG_CORE.CUSTOM_IMAGE_KEY])) {
+    chrome.storage.local.get([BG_CORE.GALLERY_KEY, BG_CORE.CUSTOM_IMAGE_KEY], (res) => {
+      if (chrome.runtime.lastError) return;
+      renderBgGallery(res?.[BG_CORE.GALLERY_KEY], res?.[BG_CORE.CUSTOM_IMAGE_KEY]);
+    });
+  }
+  if (areaName === 'sync' && BG_CORE && changes[BG_CORE.SETTINGS_KEY]) {
+    renderBgSettings(changes[BG_CORE.SETTINGS_KEY].newValue);
+  }
+  if (areaName === 'sync' && AMBIENT_CORE && changes[AMBIENT_CORE.SETTINGS_KEY]) {
+    renderAmbientSettings(changes[AMBIENT_CORE.SETTINGS_KEY].newValue);
+  }
   if (areaName === 'sync' && changes[SOUND_SETTINGS_KEY]) {
     renderSoundSettings(changes[SOUND_SETTINGS_KEY].newValue);
   }
@@ -1106,6 +1701,150 @@ pillEnabledToggle?.addEventListener('change', () => {
 
 pillCompactToggle?.addEventListener('change', () => {
   chrome.storage.sync.set({ [KEYS.pillCompact]: pillCompactToggle.checked });
+});
+
+bgEnabledToggle?.addEventListener('change', () => {
+  saveBgSettings({ enabled: bgEnabledToggle.checked });
+});
+
+bgPreviewBox?.addEventListener('click', () => {
+  bgCustomFileInput?.click();
+});
+
+bgPrevBtn?.addEventListener('click', () => stepBgPreview(-1));
+bgNextBtn?.addEventListener('click', () => stepBgPreview(1));
+
+bgCustomChooseBtn?.addEventListener('click', () => {
+  bgCustomFileInput?.click();
+});
+
+bgCustomFileInput?.addEventListener('change', () => {
+  const files = bgCustomFileInput.files ? Array.from(bgCustomFileInput.files) : [];
+  bgCustomFileInput.value = '';
+  if (files.length) {
+    void handleBgCustomFilesSelected(files);
+  }
+});
+
+bgCustomClearBtn?.addEventListener('click', () => {
+  if (!BG_CORE) return;
+  chrome.storage.local.remove([BG_CORE.GALLERY_KEY, BG_CORE.CUSTOM_IMAGE_KEY], () => {
+    renderBgGallery([], null);
+    saveBgSettings({ enabled: false, activeImageId: '' });
+    showBgCustomStatus('已清除全部背景圖片');
+  });
+});
+
+bgRotateModeSelect?.addEventListener('change', () => {
+  saveBgSettings({ rotateMode: bgRotateModeSelect.value });
+});
+
+bgRotateIntervalRange?.addEventListener('input', () => {
+  if (!BG_CORE) return;
+  const idx = Math.min(
+    BG_CORE.ROTATE_INTERVAL_STEPS.length - 1,
+    Math.max(0, Math.round(Number(bgRotateIntervalRange.value) || 0))
+  );
+  renderBgIntervalSlider(BG_CORE.ROTATE_INTERVAL_STEPS[idx]);
+});
+
+bgRotateIntervalRange?.addEventListener('change', () => {
+  if (!BG_CORE) return;
+  const idx = Math.min(
+    BG_CORE.ROTATE_INTERVAL_STEPS.length - 1,
+    Math.max(0, Math.round(Number(bgRotateIntervalRange.value) || 0))
+  );
+  saveBgSettings({ rotateIntervalSec: BG_CORE.ROTATE_INTERVAL_STEPS[idx] });
+});
+
+bgRotateShuffleToggle?.addEventListener('change', () => {
+  saveBgSettings({ rotateShuffle: bgRotateShuffleToggle.checked });
+});
+
+ambientEnabledToggle?.addEventListener('change', () => {
+  saveAmbientSettings({ enabled: ambientEnabledToggle.checked });
+});
+
+ambientEffectGrid?.addEventListener('click', (e) => {
+  const chip = e.target?.closest?.('[data-ambient-effect]');
+  if (!chip) return;
+  saveAmbientSettings({ effect: chip.dataset.ambientEffect });
+});
+
+ambientQualitySwitch?.addEventListener('click', (e) => {
+  const btn = e.target?.closest?.('[data-ambient-quality]');
+  if (!btn) return;
+  saveAmbientSettings({ quality: btn.dataset.ambientQuality });
+});
+
+ambientLayerSelect?.addEventListener('change', () => {
+  saveAmbientSettings({ layer: ambientLayerSelect.value });
+});
+
+ambientDensityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(20, Math.round(Number(ambientDensityInput.value) || 60)));
+  if (ambientDensityVal) ambientDensityVal.textContent = `${val}%`;
+  ambientSettings = { ...ambientSettings, density: val };
+  syncAmbientPreviewPlayback();
+});
+ambientDensityInput?.addEventListener('change', () => {
+  saveAmbientSettings({ density: ambientDensityInput.value });
+});
+
+ambientSpeedInput?.addEventListener('input', () => {
+  if (!AMBIENT_CORE) return;
+  const val = Math.min(200, Math.max(50, Math.round(Number(ambientSpeedInput.value) || 100)));
+  if (ambientSpeedVal) ambientSpeedVal.textContent = AMBIENT_CORE.formatSpeed(val);
+  ambientSettings = { ...ambientSettings, speed: val };
+  syncAmbientPreviewPlayback();
+});
+ambientSpeedInput?.addEventListener('change', () => {
+  saveAmbientSettings({ speed: ambientSpeedInput.value });
+});
+
+ambientOpacityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(20, Math.round(Number(ambientOpacityInput.value) || 75)));
+  if (ambientOpacityVal) ambientOpacityVal.textContent = `${val}%`;
+  ambientSettings = { ...ambientSettings, opacity: val };
+  syncAmbientPreviewPlayback();
+});
+ambientOpacityInput?.addEventListener('change', () => {
+  saveAmbientSettings({ opacity: ambientOpacityInput.value });
+});
+
+window.addEventListener('unload', stopAmbientPreview);
+
+bgCustomFitSelect?.addEventListener('change', () => {
+  saveBgSettings({ fitMode: bgCustomFitSelect.value });
+});
+
+bgOverlaySelect?.addEventListener('change', () => {
+  saveBgSettings({ overlay: bgOverlaySelect.value });
+});
+
+bgMotionToggle?.addEventListener('change', () => {
+  saveBgSettings({ motionEffect: bgMotionToggle.checked });
+});
+
+bgOpacityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(20, Math.round(Number(bgOpacityInput.value) || 100)));
+  if (bgOpacityVal) bgOpacityVal.textContent = `${val}%`;
+  if (bgPreviewImg) bgPreviewImg.style.opacity = String(val / 100);
+});
+bgOpacityInput?.addEventListener('change', () => {
+  saveBgSettings({ bgOpacity: bgOpacityInput.value });
+});
+
+bgCardOpacityInput?.addEventListener('input', () => {
+  const val = Math.min(100, Math.max(35, Math.round(Number(bgCardOpacityInput.value) || 78)));
+  if (bgCardOpacityVal) bgCardOpacityVal.textContent = `${val}%`;
+});
+bgCardOpacityInput?.addEventListener('change', () => {
+  saveBgSettings({ cardOpacity: bgCardOpacityInput.value });
+});
+
+bgCardBlurToggle?.addEventListener('change', () => {
+  saveBgSettings({ cardBlur: bgCardBlurToggle.checked });
 });
 
 noticeSoundEnabledToggle?.addEventListener('change', () => {
@@ -1186,6 +1925,10 @@ imgUploaderToggle?.addEventListener('change', () => {
 
 adEnabledToggle?.addEventListener('change', () => {
   saveAdSettings({ enabled: adEnabledToggle.checked });
+});
+
+adStickerWheelToggle?.addEventListener('change', () => {
+  saveAdSettings({ stickerWheelEnabled: adStickerWheelToggle.checked });
 });
 
 adHideNativeCommentToggle?.addEventListener('change', () => {

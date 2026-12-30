@@ -747,6 +747,170 @@
     return { url, title, board };
   }
 
+  // =========================================================
+  // Shared Right Sidebar: Compact Non-Wrapping Moderator Bar
+  // =========================================================
+  const MOD_MAX_INLINE = 6;
+  let modDialogController = null;
+
+  function ensureModeratorDialog() {
+    if (modDialogController) return modDialogController;
+    if (!document.body) return null;
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'bb-mod-dialog-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'bbModDialogTitle');
+    backdrop.innerHTML = `
+      <div class="bb-mod-dialog">
+        <div class="bb-mod-dialog-head">
+          <div class="bb-mod-dialog-title" id="bbModDialogTitle"></div>
+          <button type="button" class="bb-mod-dialog-close" title="關閉 (Esc)" aria-label="關閉">✕</button>
+        </div>
+        <div class="bb-mod-dialog-body"></div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    const titleEl = backdrop.querySelector('#bbModDialogTitle');
+    const bodyEl = backdrop.querySelector('.bb-mod-dialog-body');
+    const closeBtn = backdrop.querySelector('.bb-mod-dialog-close');
+
+    function close() {
+      backdrop.classList.remove('bb-open');
+    }
+
+    function open(mods) {
+      titleEl.textContent = `板務人員 (${mods.length})`;
+      bodyEl.replaceChildren();
+      const frag = document.createDocumentFragment();
+      for (const m of mods) {
+        const item = document.createElement('a');
+        item.className = 'bb-mod-dialog-item';
+        item.href = m.href;
+        item.target = '_blank';
+        item.rel = 'noopener noreferrer';
+
+        const img = document.createElement('img');
+        img.className = 'gamercard';
+        if (m.uid) img.setAttribute('data-gamercard-userid', m.uid);
+        img.src = m.avatarSrc;
+        img.alt = m.uid || '板務人員';
+
+        const uidSpan = document.createElement('span');
+        uidSpan.className = 'bb-mod-dialog-uid';
+        uidSpan.textContent = m.uid || '板務人員';
+
+        const extSpan = document.createElement('span');
+        extSpan.className = 'bb-mod-dialog-ext';
+        extSpan.textContent = '↗';
+
+        item.append(img, uidSpan, extSpan);
+        frag.appendChild(item);
+      }
+      bodyEl.appendChild(frag);
+      backdrop.classList.add('bb-open');
+    }
+
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      close();
+    });
+
+    let downOnBackdrop = false;
+    backdrop.addEventListener('mousedown', (e) => {
+      downOnBackdrop = e.target === backdrop;
+    });
+    backdrop.addEventListener('click', (e) => {
+      if (downOnBackdrop && e.target === backdrop) close();
+      downOnBackdrop = false;
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && backdrop.classList.contains('bb-open')) {
+        close();
+      }
+    });
+
+    attachModalWheelLock(backdrop);
+
+    modDialogController = { open, close };
+    return modDialogController;
+  }
+
+  function initModeratorBar() {
+    const master = document.querySelector('#BH-slave .FM-rbox14 > .FM-rbox14-master');
+    if (!master || master.dataset.bbModEnhanced === '1') return;
+
+    const anchors = Array.from(master.querySelectorAll('a')).filter((a) => a.querySelector('img'));
+    if (!anchors.length) return;
+
+    const mods = anchors.map((anchor) => {
+      const img = anchor.querySelector('img');
+      const rawHref = anchor.getAttribute('href') || '';
+      const uid =
+        img?.getAttribute('data-gamercard-userid')?.trim() ||
+        rawHref.match(/home\.gamer\.com\.tw\/([^/?#]+)/i)?.[1]?.trim() ||
+        '';
+      const avatarSrc = img?.getAttribute('src') || img?.getAttribute('data-src') || '';
+      const href = rawHref.startsWith('//') ? `https:${rawHref}` : rawHref || '#';
+      return { anchor, img, uid, href, avatarSrc };
+    });
+
+    master.dataset.bbModEnhanced = '1';
+    master.classList.add('bb-mod-bar');
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'bb-mod-bar-title';
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = '板務人員';
+    const countBtn = document.createElement('button');
+    countBtn.type = 'button';
+    countBtn.className = 'bb-mod-count';
+    countBtn.textContent = `(${mods.length})`;
+    countBtn.title = `檢視全部 ${mods.length} 位板務人員`;
+    countBtn.setAttribute('aria-label', countBtn.title);
+    countBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      ensureModeratorDialog()?.open(mods);
+    });
+    titleEl.append(labelSpan, countBtn);
+
+    const avatarsEl = document.createElement('div');
+    avatarsEl.className = 'bb-mod-avatars';
+
+    const visibleMods = mods.slice(0, MOD_MAX_INLINE);
+    for (const m of visibleMods) {
+      m.anchor.classList.add('bb-mod-avatar');
+      m.anchor.removeAttribute('title');
+      m.img?.removeAttribute('title');
+      if (m.uid && !m.anchor.getAttribute('aria-label')) {
+        m.anchor.setAttribute('aria-label', m.uid);
+      }
+      avatarsEl.appendChild(m.anchor);
+    }
+
+    if (mods.length > MOD_MAX_INLINE) {
+      const hiddenCount = mods.length - MOD_MAX_INLINE;
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'bb-mod-more-btn';
+      moreBtn.textContent = `+${hiddenCount}`;
+      moreBtn.title = `檢視全部 ${mods.length} 位板務人員`;
+      moreBtn.setAttribute('aria-label', moreBtn.title);
+      moreBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ensureModeratorDialog()?.open(mods);
+      });
+      avatarsEl.appendChild(moreBtn);
+    }
+
+    master.replaceChildren(titleEl, avatarsEl);
+  }
+
   globalThis.BetterBahaShared = {
     previewThreads,
     readThreadSource,
@@ -768,12 +932,18 @@
     ensureCoTemplatesFromDoc,
     extractCoAssetUrls,
     extractPdelConfigFromDoc,
-    initCommentCharCounter
+    initCommentCharCounter,
+    initModeratorBar
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initCommentCharCounter, { once: true });
-  } else {
+  function bootSharedEnhancements() {
     initCommentCharCounter();
+    initModeratorBar();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootSharedEnhancements, { once: true });
+  } else {
+    bootSharedEnhancements();
   }
 })();

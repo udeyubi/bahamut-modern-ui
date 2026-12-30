@@ -9,16 +9,30 @@
   const AD_DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     hideNativeCommentBtns: false,
-    recentStickerLimit: 32
+    recentStickerLimit: 32,
+    stickerWheelEnabled: true
   });
   const TEMPLATES_KEY = 'bb_user_templates_v1';
+  const TEMPLATES_META_KEY = 'bb_user_templates_meta_v1';
+  const TEMPLATES_MIRROR_KEY = 'bb_user_templates_mirror_v1';
   const RECENT_STICKERS_KEY = 'hahamut_stickered';
   const EXTENDED_RECENT_KEY = 'bb_recent_stickers_v1';
+  const EXTENDED_RECENT_META_KEY = 'bb_recent_stickers_meta_v1';
+  const EXTENDED_RECENT_MIRROR_KEY = 'bb_recent_stickers_mirror_v1';
+  const FAVORITE_STICKERS_KEY = 'bb_favorite_stickers_v1';
+  const FAVORITE_STICKERS_META_KEY = 'bb_favorite_stickers_meta_v1';
+  const FAVORITE_STICKERS_MIRROR_KEY = 'bb_favorite_stickers_mirror_v1';
   const STICKER_NAMES_KEY = 'bb_sticker_names_v1';
+  const STICKER_NAMES_META_KEY = 'bb_sticker_names_meta_v1';
+  const STICKER_NAMES_MIRROR_KEY = 'bb_sticker_names_mirror_v1';
   const TAB_STATE_KEY = 'bb_asset_drawer_tab_state_v1';
   const VALID_TABS = new Set(['symbols', 'home', 'cache', 'templates']);
   const VALID_SYMBOL_SUBS = new Set(['emoticon', 'gif', 'sticker']);
   const MAX_RECENT_STICKERS = 72;
+  const MAX_FAVORITE_STICKERS = 500;
+  const WHEEL_INITIAL_LOAD = 12;
+  const WHEEL_LOAD_BATCH = 12;
+  const WHEEL_PREFETCH_MARGIN = 5;
   const EMOTION_COUNT = 43;
   const CACHE_PAGE_SIZE = 30;
   const MAX_TEMPLATES = 200;
@@ -37,6 +51,12 @@
 
   const RECENT_CLOCK_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+
+  const FAVORITE_TAB_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.6 14.95 8.58 21.55 9.54 16.77 14.2 17.9 20.77 12 17.67 6.1 20.77 7.23 14.2 2.45 9.54 9.05 8.58 12 2.6"/></svg>';
+
+  const STICKER_STAR_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 15.09 8.76 22 9.77 17 14.64 18.18 21.52 12 18.27 5.82 21.52 7 14.64 2 9.77 8.91 8.76 12 2.5"/></svg>';
 
   // Matches native Bahamut 36x36 toolbar SVGs (comment_image.svg / comment_image_active.svg):
   //   Rendered as <img> data-URI so it inherits 100% of native button img baseline & hover white glow.
@@ -110,10 +130,15 @@
   let gifSearchTimer = null;
 
   let stickerPacks = null;
+  let stickerAllPacks = null;
   let stickerLoading = false;
   let selectedPackId = 'recent';
   let recentStickersCache = [];
   let recentGridDirty = false;
+  let favoriteStickersCache = [];
+  let favoriteStickerKeys = new Set();
+  let stickerLocalLoaded = false;
+  let stickerLocalPromise = null;
   let stickerNamesMap = {};
   let stickerSearchQuery = '';
   let renamingSticker = null; // { packId, sid, url }
@@ -127,7 +152,8 @@
     return {
       enabled: src.enabled !== false,
       hideNativeCommentBtns: Boolean(src.hideNativeCommentBtns),
-      recentStickerLimit: clamped
+      recentStickerLimit: clamped,
+      stickerWheelEnabled: src.stickerWheelEnabled !== false
     };
   }
 
@@ -140,6 +166,9 @@
     );
     if (!drawerSettings.enabled && isOpen) {
       closeDrawer();
+    }
+    if (!drawerSettings.stickerWheelEnabled && wheelOpen) {
+      closeStickerWheel();
     }
     if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
       renderSelectedStickerPack();
@@ -157,19 +186,20 @@
   let templatesList = [];
   let templatesLoaded = false;
 
-  // ---------- Storage Helpers ----------
+  // ---------- Storage Helpers (Dual-Write with forum.gamer.com.tw localStorage Mirror) ----------
   function storageLocalGet(defaults) {
+    const fallback = Array.isArray(defaults) ? {} : defaults;
     return new Promise((resolve) => {
       try {
         if (!chrome?.storage?.local) {
-          resolve(defaults);
+          resolve(fallback);
           return;
         }
         chrome.storage.local.get(defaults, (res) => {
-          resolve(chrome.runtime?.lastError ? defaults : res || defaults);
+          resolve(chrome.runtime?.lastError ? fallback : res || fallback);
         });
       } catch (_) {
-        resolve(defaults);
+        resolve(fallback);
       }
     });
   }
@@ -192,6 +222,85 @@
         reject(err);
       }
     });
+  }
+
+  function readLocalMirror(mirrorKey) {
+    try {
+      const raw = localStorage.getItem(mirrorKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const updatedAt = Number(parsed.updatedAt) || 0;
+      return { updatedAt, data: parsed.data };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeLocalMirror(mirrorKey, data, updatedAt = Date.now()) {
+    try {
+      localStorage.setItem(mirrorKey, JSON.stringify({ updatedAt, data }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function syncLocalMirrorFromChange(mirrorKey, value, metaChange) {
+    const existingMirror = readLocalMirror(mirrorKey);
+    const metaTs = Number(metaChange?.newValue?.updatedAt) || 0;
+    if (metaTs > 0) {
+      if (!existingMirror || metaTs >= existingMirror.updatedAt) {
+        writeLocalMirror(mirrorKey, value, metaTs);
+      }
+      return;
+    }
+    if (!existingMirror) {
+      writeLocalMirror(mirrorKey, value, 0);
+    }
+  }
+
+  function reconcileMirroredValue(storageRes, primaryKey, metaKey, mirrorKey, sanitize) {
+    const hasPrimary =
+      storageRes &&
+      Object.prototype.hasOwnProperty.call(storageRes, primaryKey) &&
+      storageRes[primaryKey] !== undefined;
+    const primaryUpdatedAt = Number(storageRes?.[metaKey]?.updatedAt) || 0;
+    const mirror = readLocalMirror(mirrorKey);
+
+    // 1. Extension storage wiped / reinstalled -> recover from forum localStorage mirror
+    if (!hasPrimary && mirror) {
+      const recovered = sanitize(mirror.data);
+      const ts = mirror.updatedAt || Date.now();
+      void storageLocalSet({ [primaryKey]: recovered, [metaKey]: { updatedAt: ts } }).catch(() => {});
+      return recovered;
+    }
+
+    // 2. Old un-refreshed tab wrote to localStorage mirror after extension reload -> recover newer mirror
+    if (hasPrimary && mirror && mirror.updatedAt > primaryUpdatedAt) {
+      const recovered = sanitize(mirror.data);
+      void storageLocalSet({ [primaryKey]: recovered, [metaKey]: { updatedAt: mirror.updatedAt } }).catch(() => {});
+      return recovered;
+    }
+
+    // 3. Normal path: chrome.storage.local is authoritative; keep localStorage mirror synced
+    if (hasPrimary) {
+      const value = sanitize(storageRes[primaryKey]);
+      if (!mirror || primaryUpdatedAt > mirror.updatedAt) {
+        writeLocalMirror(mirrorKey, value, primaryUpdatedAt);
+      }
+      return value;
+    }
+
+    return sanitize(null);
+  }
+
+  function persistMirroredValue(primaryKey, metaKey, mirrorKey, value) {
+    const updatedAt = Date.now();
+    const mirrored = writeLocalMirror(mirrorKey, value, updatedAt);
+    return storageLocalSet({ [primaryKey]: value, [metaKey]: { updatedAt } })
+      .then(() => ({ ok: true, mirrored }))
+      .catch((err) => ({ ok: false, mirrored, error: err }));
   }
 
   // ---------- Clipboard Fallback ----------
@@ -448,7 +557,7 @@
             <div class="bb-ad-scroll">
               <div class="bb-ad-sticker-head" data-sticker-head hidden>
                 <p class="bb-ad-pack-title" data-sticker-title></p>
-                <span class="bb-ad-sticker-hint">右鍵或點 ✎ 命名</span>
+                <span class="bb-ad-sticker-hint">★ 最愛・右鍵命名</span>
               </div>
               <div class="bb-ad-sticker-grid" data-sticker-grid></div>
               <div class="bb-ad-state" data-sticker-state hidden></div>
@@ -715,9 +824,18 @@
     }
   }
 
-  // ---------- Tab 1c: Stickers (Extended Recent + < > Nav + Naming + Search) ----------
+  // ---------- Tab 1c: Stickers (Extended Recent + Favorites + < > Nav + Naming + Search) ----------
   function stickerKey(packId, sid) {
-    return `${packId}:${sid}`;
+    return `${Number(packId)}:${String(sid).trim()}`;
+  }
+
+  function isStickerPackExpired(pack, now = Date.now()) {
+    if (!pack) return true;
+    const period = Number(pack.period);
+    if (!Number.isFinite(period) || period <= 0) return false;
+    const start = Number(pack.startTime);
+    if (!Number.isFinite(start) || start <= 0) return false;
+    return start + period < now;
   }
 
   function updatePackNavButtons() {
@@ -778,10 +896,19 @@
       } else {
         delete stickerNamesMap[key];
       }
-      await storageLocalSet({ [STICKER_NAMES_KEY]: stickerNamesMap }).catch(() => {});
+      const saveRes = await persistMirroredValue(
+        STICKER_NAMES_KEY,
+        STICKER_NAMES_META_KEY,
+        STICKER_NAMES_MIRROR_KEY,
+        stickerNamesMap
+      );
       closeStickerRename();
       renderSelectedStickerPack();
-      setFeedback(nextName ? `已命名貼圖為「${nextName}」` : '已清除貼圖名稱');
+      if (!saveRes.ok && saveRes.mirrored) {
+        setFeedback('已暫存名稱（套件已重載，重整後將同步）');
+      } else {
+        setFeedback(nextName ? `已命名貼圖為「${nextName}」` : '已清除貼圖名稱');
+      }
     };
 
     form.addEventListener('submit', (e) => {
@@ -846,34 +973,137 @@
     }
   }
 
-  function sanitizeRecentList(list) {
+  function sanitizeStickerList(list, maxLen) {
     if (!Array.isArray(list)) return [];
     const seen = new Set();
     const out = [];
     for (const item of list) {
       if (!item || item.sticker_group == null || item.sticker_img == null) continue;
       const g = Number(item.sticker_group);
-      const s = String(item.sticker_img);
+      const s = String(item.sticker_img).trim();
       const k = `${g}:${s}`;
-      if (!Number.isFinite(g) || !s || seen.has(k)) continue;
+      if (!Number.isFinite(g) || g <= 0 || !s || seen.has(k)) continue;
       seen.add(k);
       out.push({ sticker_group: g, sticker_img: s });
-      if (out.length >= MAX_RECENT_STICKERS) break;
+      if (out.length >= maxLen) break;
     }
     return out;
   }
 
-  async function loadStickerLocalData() {
-    const res = await storageLocalGet({
-      [EXTENDED_RECENT_KEY]: [],
-      [STICKER_NAMES_KEY]: {}
+  function sanitizeRecentList(list) {
+    return sanitizeStickerList(list, MAX_RECENT_STICKERS);
+  }
+
+  function sanitizeFavoriteList(list) {
+    return sanitizeStickerList(list, MAX_FAVORITE_STICKERS);
+  }
+
+  function areStickerListsEqual(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].sticker_group !== b[i].sticker_group || a[i].sticker_img !== b[i].sticker_img) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function setFavoriteStickersCache(list) {
+    const next = sanitizeFavoriteList(list);
+    const changed = !areStickerListsEqual(next, favoriteStickersCache);
+    favoriteStickersCache = next;
+    favoriteStickerKeys = new Set(
+      favoriteStickersCache.map((item) => stickerKey(item.sticker_group, item.sticker_img))
+    );
+    return changed;
+  }
+
+  function isStickerFavorited(packId, sid) {
+    return favoriteStickerKeys.has(stickerKey(packId, sid));
+  }
+
+  function sanitizeStickerNames(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v.trim().slice(0, 30);
+      }
+    }
+    return out;
+  }
+
+  function toggleFavoriteSticker(packId, sid) {
+    const g = Number(packId);
+    const s = String(sid).trim();
+    if (!Number.isFinite(g) || g <= 0 || !s) return { ok: false, favorited: false };
+    const key = stickerKey(g, s);
+    let favorited = false;
+    if (favoriteStickerKeys.has(key)) {
+      setFavoriteStickersCache(
+        favoriteStickersCache.filter(
+          (item) => stickerKey(item.sticker_group, item.sticker_img) !== key
+        )
+      );
+      favorited = false;
+    } else {
+      if (favoriteStickersCache.length >= MAX_FAVORITE_STICKERS) {
+        return { ok: false, favorited: false, reason: 'limit' };
+      }
+      setFavoriteStickersCache([{ sticker_group: g, sticker_img: s }, ...favoriteStickersCache]);
+      favorited = true;
+    }
+    const persistPromise = persistMirroredValue(
+      FAVORITE_STICKERS_KEY,
+      FAVORITE_STICKERS_META_KEY,
+      FAVORITE_STICKERS_MIRROR_KEY,
+      favoriteStickersCache
+    );
+    return { ok: true, favorited, persistPromise };
+  }
+
+  async function loadStickerLocalData({ force = false } = {}) {
+    if (stickerLocalLoaded && !force) return;
+    if (stickerLocalPromise && !force) return stickerLocalPromise;
+    stickerLocalPromise = (async () => {
+      const res = await storageLocalGet([
+        EXTENDED_RECENT_KEY,
+        EXTENDED_RECENT_META_KEY,
+        FAVORITE_STICKERS_KEY,
+        FAVORITE_STICKERS_META_KEY,
+        STICKER_NAMES_KEY,
+        STICKER_NAMES_META_KEY
+      ]);
+      const nativeList = readNativeRecentStickers();
+      const extList = reconcileMirroredValue(
+        res,
+        EXTENDED_RECENT_KEY,
+        EXTENDED_RECENT_META_KEY,
+        EXTENDED_RECENT_MIRROR_KEY,
+        sanitizeRecentList
+      );
+      // Merge native top entries first so stickers clicked in native Bahamut UI appear in Recent
+      recentStickersCache = sanitizeRecentList([...nativeList, ...extList]);
+      const favList = reconcileMirroredValue(
+        res,
+        FAVORITE_STICKERS_KEY,
+        FAVORITE_STICKERS_META_KEY,
+        FAVORITE_STICKERS_MIRROR_KEY,
+        sanitizeFavoriteList
+      );
+      setFavoriteStickersCache(favList);
+      stickerNamesMap = reconcileMirroredValue(
+        res,
+        STICKER_NAMES_KEY,
+        STICKER_NAMES_META_KEY,
+        STICKER_NAMES_MIRROR_KEY,
+        sanitizeStickerNames
+      );
+      stickerLocalLoaded = true;
+    })().finally(() => {
+      stickerLocalPromise = null;
     });
-    const nativeList = readNativeRecentStickers();
-    const extList = Array.isArray(res?.[EXTENDED_RECENT_KEY]) ? res[EXTENDED_RECENT_KEY] : [];
-    // Merge native top entries first so stickers clicked in native Bahamut UI appear in Recent
-    recentStickersCache = sanitizeRecentList([...nativeList, ...extList]);
-    const rawNames = res?.[STICKER_NAMES_KEY];
-    stickerNamesMap = rawNames && typeof rawNames === 'object' ? { ...rawNames } : {};
+    return stickerLocalPromise;
   }
 
   function syncNativeRecentIntoCache() {
@@ -898,20 +1128,27 @@
     const entry = { sticker_group: Number(packId), sticker_img: String(stickerId) };
     recentStickersCache = sanitizeRecentList([entry, ...recentStickersCache]);
     recentGridDirty = true;
-    // Dual-write: extended list (up to 72) in chrome.storage.local + top 16 back to native localStorage
-    void storageLocalSet({ [EXTENDED_RECENT_KEY]: recentStickersCache }).catch(() => {});
+    // Dual-write: extended list (up to 72) in chrome.storage.local + mirror + top 16 back to native localStorage
+    void persistMirroredValue(
+      EXTENDED_RECENT_KEY,
+      EXTENDED_RECENT_META_KEY,
+      EXTENDED_RECENT_MIRROR_KEY,
+      recentStickersCache
+    );
     try {
       localStorage.setItem(RECENT_STICKERS_KEY, JSON.stringify(recentStickersCache.slice(0, 16)));
     } catch (_) {}
   }
 
-  function renderSelectedStickerPack() {
+  function renderSelectedStickerPack({ preserveScroll = false } = {}) {
     if (!drawerEl || !stickerPacks) return;
     const strip = drawerEl.querySelector('[data-sticker-packs]');
     const headEl = drawerEl.querySelector('[data-sticker-head]');
     const titleEl = drawerEl.querySelector('[data-sticker-title]');
     const grid = drawerEl.querySelector('[data-sticker-grid]');
     const stateEl = drawerEl.querySelector('[data-sticker-state]');
+    const scrollEl = drawerEl.querySelector('[data-subpanel="sticker"] .bb-ad-scroll');
+    const prevScrollTop = preserveScroll && scrollEl ? scrollEl.scrollTop : 0;
 
     const q = stickerSearchQuery.toLowerCase();
 
@@ -922,9 +1159,12 @@
     grid.innerHTML = '';
     stateEl.hidden = true;
 
+    const ownedPacks = stickerAllPacks || stickerPacks;
+    const validOwnedIds = new Set(ownedPacks.map((p) => String(p.id)));
+
     let items = [];
     if (q) {
-      // Search across ALL owned packs: custom sticker names first, then matching pack names
+      // Search across visible packs (plus favorited stickers from hidden packs by custom name)
       const namedMatches = [];
       const packMatches = [];
       const seen = new Set();
@@ -946,6 +1186,16 @@
           }
         }
       }
+      for (const fav of favoriteStickersCache) {
+        if (!validOwnedIds.has(String(fav.sticker_group))) continue;
+        const k = stickerKey(fav.sticker_group, fav.sticker_img);
+        if (seen.has(k)) continue;
+        const customName = stickerNamesMap[k] || '';
+        if (customName.toLowerCase().includes(q)) {
+          seen.add(k);
+          namedMatches.push({ packId: fav.sticker_group, sid: fav.sticker_img, customName });
+        }
+      }
       items = [...namedMatches, ...packMatches];
       headEl.hidden = false;
       titleEl.textContent = `搜尋「${stickerSearchQuery}」・${items.length} 張`;
@@ -957,9 +1207,8 @@
     } else if (selectedPackId === 'recent') {
       recentGridDirty = false;
       const limit = drawerSettings.recentStickerLimit;
-      const validIds = new Set(stickerPacks.map((p) => String(p.id)));
       items = recentStickersCache
-        .filter((r) => validIds.has(String(r.sticker_group)))
+        .filter((r) => validOwnedIds.has(String(r.sticker_group)))
         .slice(0, limit)
         .map((r) => ({
           packId: r.sticker_group,
@@ -971,6 +1220,21 @@
       if (!items.length) {
         stateEl.hidden = false;
         stateEl.textContent = '尚無最近使用的貼圖，請從上方切換貼圖包。';
+        return;
+      }
+    } else if (selectedPackId === 'favorites') {
+      items = favoriteStickersCache
+        .filter((r) => validOwnedIds.has(String(r.sticker_group)))
+        .map((r) => ({
+          packId: r.sticker_group,
+          sid: r.sticker_img,
+          customName: stickerNamesMap[stickerKey(r.sticker_group, r.sticker_img)] || ''
+        }));
+      headEl.hidden = false;
+      titleEl.textContent = `最愛貼圖（${items.length} / ${MAX_FAVORITE_STICKERS}）`;
+      if (!items.length) {
+        stateEl.hidden = false;
+        stateEl.textContent = '尚未收藏任何貼圖，點擊貼圖右上角 ★ 即可加入最愛。';
         return;
       }
     } else {
@@ -988,13 +1252,15 @@
     const frag = document.createDocumentFragment();
     for (const { packId, sid, customName } of items) {
       const url = `https://im.bahamut.com.tw/sticker/${packId}/${sid}.png`;
+      const favorited = isStickerFavorited(packId, sid);
       const tile = document.createElement('div');
       tile.className = customName ? 'bb-ad-sticker-btn is-named' : 'bb-ad-sticker-btn';
+      tile.dataset.stickerKey = stickerKey(packId, sid);
       tile.setAttribute('role', 'button');
       tile.setAttribute('tabindex', '0');
       tile.title = customName
-        ? `${customName}（點擊插入・右鍵或點 ✎ 改名）`
-        : '點擊插入貼圖（右鍵或點 ✎ 命名）';
+        ? `${customName}（點擊插入・★ 最愛・右鍵改名）`
+        : '點擊插入貼圖（★ 最愛・右鍵命名）';
 
       const img = document.createElement('img');
       img.loading = 'lazy';
@@ -1022,6 +1288,40 @@
       });
       tile.appendChild(editBtn);
 
+      const favBtn = document.createElement('button');
+      favBtn.type = 'button';
+      favBtn.className = favorited ? 'bb-ad-sticker-fav is-favorited' : 'bb-ad-sticker-fav';
+      favBtn.title = favorited ? '從最愛移除' : '加入最愛';
+      favBtn.setAttribute('aria-label', favorited ? '從最愛移除' : '加入最愛');
+      favBtn.setAttribute('aria-pressed', String(favorited));
+      favBtn.innerHTML = STICKER_STAR_ICON;
+      favBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const res = toggleFavoriteSticker(packId, sid);
+        if (!res.ok) {
+          if (res.reason === 'limit') {
+            setFeedback(`最愛貼圖已達上限（${MAX_FAVORITE_STICKERS} 張）`);
+          }
+          return;
+        }
+        setFeedback(res.favorited ? '已加入最愛' : '已從最愛移除');
+        void res.persistPromise?.then((persistRes) => {
+          if (persistRes && !persistRes.ok && persistRes.mirrored) {
+            setFeedback('已暫存本機（套件已重載，重整後將同步）');
+          }
+        });
+        if (!q && selectedPackId === 'favorites') {
+          renderSelectedStickerPack({ preserveScroll: true });
+        } else {
+          favBtn.classList.toggle('is-favorited', res.favorited);
+          favBtn.title = res.favorited ? '從最愛移除' : '加入最愛';
+          favBtn.setAttribute('aria-label', res.favorited ? '從最愛移除' : '加入最愛');
+          favBtn.setAttribute('aria-pressed', String(res.favorited));
+        }
+      });
+      tile.appendChild(favBtn);
+
       const triggerInsert = () => {
         recordRecentSticker(packId, sid);
         void insertMediaUrl(url, { label: customName ? `貼圖「${customName}」` : '貼圖' });
@@ -1029,6 +1329,7 @@
 
       tile.addEventListener('click', triggerInsert);
       tile.addEventListener('keydown', (e) => {
+        if (e.target !== tile) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           triggerInsert();
@@ -1042,6 +1343,9 @@
       frag.appendChild(tile);
     }
     grid.appendChild(frag);
+    if (preserveScroll && scrollEl) {
+      scrollEl.scrollTop = prevScrollTop;
+    }
   }
 
   async function loadStickers() {
@@ -1063,16 +1367,19 @@
         stateEl.textContent = json.error.message || '請先登入巴哈姆特以載入貼圖';
         return;
       }
-      const list = Array.isArray(json?.data?.list) ? json.data.list.filter((p) => p && p.visible !== false) : [];
+      const rawList = Array.isArray(json?.data?.list) ? json.data.list : [];
+      const activeOwned = rawList.filter((p) => p && !isStickerPackExpired(p));
+      const list = activeOwned.filter((p) => p.visible !== false);
+      stickerAllPacks = activeOwned;
       stickerPacks = list;
-      if (!list.length) {
+      if (!activeOwned.length) {
         stateEl.textContent = '尚未擁有任何貼圖包';
         return;
       }
 
       strip.innerHTML = '';
 
-      // Native leading actions: 商店, 設定, 最近使用 (clock icon)
+      // Leading actions: 商店, 設定, 最近使用 (clock), 最愛貼圖 (star)
       const storeLink = document.createElement('a');
       storeLink.className = 'bb-ad-pack-link';
       storeLink.href = 'https://home.gamer.com.tw/sticker_store.php';
@@ -1109,6 +1416,22 @@
       });
       strip.appendChild(recentBtn);
 
+      const favTabBtn = document.createElement('button');
+      favTabBtn.type = 'button';
+      favTabBtn.className = 'bb-ad-pack-btn bb-ad-pack-btn--favorites';
+      favTabBtn.dataset.packId = 'favorites';
+      favTabBtn.title = '最愛貼圖';
+      favTabBtn.setAttribute('aria-label', '最愛貼圖');
+      favTabBtn.innerHTML = FAVORITE_TAB_ICON;
+      favTabBtn.addEventListener('click', () => {
+        selectedPackId = 'favorites';
+        stickerSearchQuery = '';
+        const searchEl = drawerEl.querySelector('[data-sticker-search]');
+        if (searchEl) searchEl.value = '';
+        renderSelectedStickerPack();
+      });
+      strip.appendChild(favTabBtn);
+
       for (const pack of list) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1133,7 +1456,7 @@
       requestAnimationFrame(updatePackNavButtons);
 
       const hasRecent = recentStickersCache.length > 0;
-      selectedPackId = hasRecent ? 'recent' : String(list[0].id);
+      selectedPackId = hasRecent ? 'recent' : (list.length ? String(list[0].id) : 'favorites');
       renderSelectedStickerPack();
     } catch (_) {
       stateEl.textContent = '載入貼圖失敗，請確認已登入巴哈姆特';
@@ -1295,14 +1618,28 @@
   }
 
   async function loadTemplates() {
-    const res = await storageLocalGet({ [TEMPLATES_KEY]: [] });
-    templatesList = sanitizeTemplates(res?.[TEMPLATES_KEY]);
+    const res = await storageLocalGet([TEMPLATES_KEY, TEMPLATES_META_KEY]);
+    templatesList = reconcileMirroredValue(
+      res,
+      TEMPLATES_KEY,
+      TEMPLATES_META_KEY,
+      TEMPLATES_MIRROR_KEY,
+      sanitizeTemplates
+    );
     templatesLoaded = true;
     renderTemplates();
   }
 
   async function saveTemplates() {
-    await storageLocalSet({ [TEMPLATES_KEY]: templatesList });
+    const res = await persistMirroredValue(
+      TEMPLATES_KEY,
+      TEMPLATES_META_KEY,
+      TEMPLATES_MIRROR_KEY,
+      templatesList
+    );
+    if (!res.ok && res.mirrored) {
+      setFeedback('已暫存範本（套件已重載，重整後將同步）');
+    }
   }
 
   function renderTemplates() {
@@ -1437,6 +1774,7 @@
 
   function openDrawer({ tab = null, triggerEl = null } = {}) {
     if (!drawerSettings.enabled) return;
+    closeStickerWheel();
     const el = ensureDrawer();
     if (!el) return;
     isOpen = true;
@@ -1468,6 +1806,577 @@
       openDrawer(opts);
     }
   }
+
+  // ---------- Favorite Sticker Arc Wheel (Comment Input Floating Carousel) ----------
+  const WHEEL_PROFILES = Object.freeze({
+    wide: Object.freeze({
+      mode: 'wide',
+      halfSlots: 3, // 7 visible: center + 3 left + 3 right
+      renderHalf: 4,
+      bubbleSize: 64,
+      radius: 700,
+      stepDeg: 6.9,
+      stageW: 580,
+      stageH: 132,
+      peakY: 36,
+      stepClick: 3
+    }),
+    compact: Object.freeze({
+      mode: 'compact',
+      halfSlots: 2, // 5 visible: center + 2 left + 2 right
+      renderHalf: 3,
+      bubbleSize: 58,
+      radius: 420,
+      stepDeg: 10.2,
+      stageW: 364,
+      stageH: 114,
+      peakY: 32,
+      stepClick: 2
+    })
+  });
+
+  let wheelEl = null;
+  let wheelOpen = false;
+  let wheelTextarea = null;
+  let wheelAnchorEl = null;
+  let wheelResizeObserver = null;
+  let wheelItems = [];
+  let wheelLoadedCount = 0;
+  let wheelCurrentPos = 0;
+  let wheelTargetPos = 0;
+  let wheelProfile = WHEEL_PROFILES.wide;
+  let wheelRafId = 0;
+  let wheelPosRafId = 0;
+  let wheelHoveredName = '';
+  const wheelNodeMap = new Map(); // index -> HTMLButtonElement
+
+  function getCommentTextareaFrom(el) {
+    if (!(el instanceof HTMLTextAreaElement) || el.readOnly || el.disabled) return null;
+    if (el.closest('.bb-asset-drawer')) return null;
+    if (!el.matches('.reply-input textarea.content-edit')) return null;
+    return el;
+  }
+
+  function getFavoriteWheelItems() {
+    let list = favoriteStickersCache;
+    if (Array.isArray(stickerAllPacks)) {
+      const validIds = new Set(stickerAllPacks.map((p) => String(p.id)));
+      list = list.filter((r) => validIds.has(String(r.sticker_group)));
+    }
+    return list.map((r) => ({
+      packId: r.sticker_group,
+      sid: r.sticker_img,
+      key: stickerKey(r.sticker_group, r.sticker_img),
+      url: `https://im.bahamut.com.tw/sticker/${r.sticker_group}/${r.sticker_img}.png`,
+      customName: stickerNamesMap[stickerKey(r.sticker_group, r.sticker_img)] || ''
+    }));
+  }
+
+  function resolveWheelProfile(anchorWidth) {
+    const usable = Math.min(anchorWidth || 0, window.innerWidth - 24);
+    return usable >= 540 ? WHEEL_PROFILES.wide : WHEEL_PROFILES.compact;
+  }
+
+  function clearWheelNodes() {
+    for (const node of wheelNodeMap.values()) {
+      node.remove();
+    }
+    wheelNodeMap.clear();
+  }
+
+  function ensureWheelLoadedForTarget() {
+    if (!wheelItems.length) return false;
+    const needed = Math.ceil(wheelTargetPos) + WHEEL_PREFETCH_MARGIN + 1;
+    if (needed > wheelLoadedCount && wheelLoadedCount < wheelItems.length) {
+      const batches = Math.ceil((needed - wheelLoadedCount) / WHEEL_LOAD_BATCH);
+      wheelLoadedCount = Math.min(wheelItems.length, wheelLoadedCount + batches * WHEEL_LOAD_BATCH);
+      if (wheelEl) wheelEl.dataset.swLoaded = String(wheelLoadedCount);
+      return true;
+    }
+    return false;
+  }
+
+  function updateWheelMetaBar() {
+    if (!wheelEl) return;
+    const metaEl = wheelEl.querySelector('[data-sw-meta]');
+    const prevBtn = wheelEl.querySelector('[data-sw-prev]');
+    const nextBtn = wheelEl.querySelector('[data-sw-next]');
+    const total = wheelItems.length;
+    const centerIdx = total > 0 ? Math.min(total - 1, Math.max(0, Math.round(wheelTargetPos))) : 0;
+
+    if (metaEl) {
+      if (wheelHoveredName) {
+        metaEl.textContent = `★ ${wheelHoveredName}`;
+      } else {
+        metaEl.textContent = `★ 最愛 ${centerIdx + 1} / ${total}`;
+      }
+    }
+    if (prevBtn) prevBtn.disabled = wheelTargetPos <= 0.01;
+    if (nextBtn) nextBtn.disabled = total <= 1 || wheelTargetPos >= total - 1 - 0.01;
+    wheelEl.dataset.swTotal = String(total);
+    wheelEl.dataset.swLoaded = String(wheelLoadedCount);
+    wheelEl.dataset.swCenter = String(centerIdx);
+  }
+
+  function createWheelBubble(idx, item) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'bb-sw-item';
+    btn.dataset.swIdx = String(idx);
+    btn.dataset.stickerKey = item.key;
+    btn.title = item.customName ? `${item.customName}（點擊插入）` : '點擊插入最愛貼圖';
+    btn.setAttribute('aria-label', item.customName ? `插入貼圖 ${item.customName}` : '插入最愛貼圖');
+
+    const inner = document.createElement('span');
+    inner.className = 'bb-sw-item-inner';
+
+    const img = document.createElement('img');
+    img.src = item.url;
+    img.alt = item.customName || '';
+    img.draggable = false;
+    inner.appendChild(img);
+    btn.appendChild(inner);
+
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+    btn.addEventListener('mouseenter', () => {
+      wheelHoveredName = item.customName || '';
+      if (wheelHoveredName) updateWheelMetaBar();
+    });
+    btn.addEventListener('mouseleave', () => {
+      if (wheelHoveredName) {
+        wheelHoveredName = '';
+        updateWheelMetaBar();
+      }
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (wheelDragMoved) return;
+      if (!wheelTextarea || !wheelTextarea.isConnected) {
+        closeStickerWheel();
+        return;
+      }
+      insertTextareaValue(wheelTextarea, `${item.url} `);
+      recordRecentSticker(item.packId, item.sid);
+      inner.classList.remove('is-picked');
+      void inner.offsetWidth;
+      inner.classList.add('is-picked');
+    });
+
+    return btn;
+  }
+
+  function renderWheelFrame() {
+    if (!wheelEl || !wheelOpen) return;
+    const stage = wheelEl.querySelector('[data-sw-stage]');
+    if (!stage) return;
+
+    const p = wheelProfile;
+    const total = wheelItems.length;
+    if (!total) {
+      clearWheelNodes();
+      return;
+    }
+
+    const minIdx = Math.max(0, Math.floor(wheelCurrentPos) - p.renderHalf);
+    const maxIdx = Math.min(wheelLoadedCount - 1, Math.ceil(wheelCurrentPos) + p.renderHalf);
+
+    // Prune bubbles outside the active sliding window
+    for (const [idx, node] of wheelNodeMap.entries()) {
+      if (idx < minIdx || idx > maxIdx) {
+        node.remove();
+        wheelNodeMap.delete(idx);
+      }
+    }
+
+    const centerX = p.stageW / 2;
+    const halfB = p.bubbleSize / 2;
+    const stepRad = (p.stepDeg * Math.PI) / 180;
+
+    for (let idx = minIdx; idx <= maxIdx; idx++) {
+      const item = wheelItems[idx];
+      if (!item) continue;
+      let node = wheelNodeMap.get(idx);
+      if (!node) {
+        node = createWheelBubble(idx, item);
+        wheelNodeMap.set(idx, node);
+        stage.appendChild(node);
+      }
+
+      const rel = idx - wheelCurrentPos;
+      const absRel = Math.abs(rel);
+      const theta = rel * stepRad;
+      const x = p.radius * Math.sin(theta);
+      const dropY = p.radius * (1 - Math.cos(theta));
+
+      // Smooth scale: peak 1.08~1.10 at center, gently tapering along outer arc
+      const scale = Math.max(0.7, 1.08 - absRel * 0.075);
+
+      // Smooth opacity: crisp across visible halfSlots, smooth fade out in buffer slot
+      let opacity = 1;
+      if (absRel > p.halfSlots) {
+        opacity = Math.max(0, 1 - (absRel - p.halfSlots) / 0.85);
+      } else if (absRel > p.halfSlots - 1) {
+        opacity = 1 - (absRel - (p.halfSlots - 1)) * 0.12;
+      }
+
+      const px = (centerX + x - halfB).toFixed(2);
+      const py = (p.peakY + dropY - halfB).toFixed(2);
+      node.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${scale.toFixed(3)})`;
+      node.style.opacity = opacity.toFixed(3);
+      node.style.zIndex = String(20 - Math.min(18, Math.round(absRel * 4)));
+      node.style.pointerEvents = opacity > 0.15 ? 'auto' : 'none';
+      node.classList.toggle('is-center', absRel < 0.48);
+    }
+  }
+
+  function scheduleWheelAnimation() {
+    if (wheelRafId) return;
+    const step = () => {
+      wheelRafId = 0;
+      if (!wheelOpen) return;
+      const diff = wheelTargetPos - wheelCurrentPos;
+      if (Math.abs(diff) < 0.004) {
+        wheelCurrentPos = wheelTargetPos;
+        renderWheelFrame();
+        return;
+      }
+      wheelCurrentPos += diff * 0.24;
+      renderWheelFrame();
+      wheelRafId = requestAnimationFrame(step);
+    };
+    wheelRafId = requestAnimationFrame(step);
+  }
+
+  function scrollWheelBy(deltaSlots) {
+    if (!wheelOpen || !wheelItems.length) return;
+    const maxPos = Math.max(0, wheelItems.length - 1);
+    const next = Math.min(maxPos, Math.max(0, wheelTargetPos + deltaSlots));
+    if (Math.abs(next - wheelTargetPos) < 0.0001) return;
+    wheelTargetPos = next;
+    ensureWheelLoadedForTarget();
+    updateWheelMetaBar();
+    scheduleWheelAnimation();
+  }
+
+  let wheelDragActive = false;
+  let wheelDragStartX = 0;
+  let wheelDragStartPos = 0;
+  let wheelDragMoved = false;
+  let wheelWindowListenersBound = false;
+
+  function ensureStickerWheel() {
+    if (wheelEl && wheelEl.isConnected) return wheelEl;
+    if (!document.body) return null;
+
+    const el = document.createElement('div');
+    el.className = 'bb-sticker-wheel';
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', '最愛貼圖輪盤');
+    el.hidden = true;
+    el.innerHTML = `
+      <div class="bb-sw-stage" data-sw-stage></div>
+      <div class="bb-sw-bar" data-sw-bar>
+        <button type="button" class="bb-sw-nav" data-sw-prev title="往前捲動" aria-label="往前捲動">‹</button>
+        <span class="bb-sw-meta" data-sw-meta>★ 最愛</span>
+        <button type="button" class="bb-sw-nav" data-sw-next title="往後捲動" aria-label="往後捲動">›</button>
+        <button type="button" class="bb-sw-close" data-sw-close title="暫時隱藏輪盤 (Esc)" aria-label="隱藏輪盤">✕</button>
+      </div>
+    `;
+
+    const stage = el.querySelector('[data-sw-stage]');
+    const bar = el.querySelector('[data-sw-bar]');
+    stage.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+    bar.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+
+    el.querySelector('[data-sw-prev]').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      scrollWheelBy(-wheelProfile.stepClick);
+    });
+    el.querySelector('[data-sw-next]').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      scrollWheelBy(wheelProfile.stepClick);
+    });
+    el.querySelector('[data-sw-close]').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeStickerWheel();
+    });
+
+    // Wheel scrolling anywhere on bubbles or control bar rotates the arc without scrolling background page
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        if (!wheelOpen) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const primary = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (!primary) return;
+        // Normalize mouse wheel notches (~100px) to ~1.1 slots and fine trackpad deltas smoothly
+        const step = Math.sign(primary) * Math.min(2.6, Math.max(0.35, Math.abs(primary) / 88));
+        scrollWheelBy(step);
+      },
+      { passive: false }
+    );
+
+    // Horizontal pointer drag on bubbles to spin the wheel smoothly
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !(e.target instanceof Element)) return;
+      if (!e.target.closest('.bb-sw-item')) return;
+      wheelDragActive = true;
+      wheelDragMoved = false;
+      wheelDragStartX = e.clientX;
+      wheelDragStartPos = wheelTargetPos;
+    });
+    if (!wheelWindowListenersBound) {
+      wheelWindowListenersBound = true;
+      window.addEventListener('pointermove', (e) => {
+        if (!wheelDragActive || !wheelOpen) return;
+        const dx = e.clientX - wheelDragStartX;
+        if (!wheelDragMoved && Math.abs(dx) >= 8) {
+          wheelDragMoved = true;
+          wheelEl?.classList.add('is-dragging');
+        }
+        if (wheelDragMoved) {
+          const pxPerSlot = wheelProfile.mode === 'wide' ? 84 : 74;
+          const maxPos = Math.max(0, wheelItems.length - 1);
+          wheelTargetPos = Math.min(maxPos, Math.max(0, wheelDragStartPos - dx / pxPerSlot));
+          ensureWheelLoadedForTarget();
+          updateWheelMetaBar();
+          scheduleWheelAnimation();
+        }
+      });
+      const endDrag = () => {
+        if (!wheelDragActive) return;
+        wheelDragActive = false;
+        wheelEl?.classList.remove('is-dragging');
+        if (wheelDragMoved) {
+          wheelTargetPos = Math.round(wheelTargetPos);
+          ensureWheelLoadedForTarget();
+          updateWheelMetaBar();
+          scheduleWheelAnimation();
+          setTimeout(() => {
+            wheelDragMoved = false;
+          }, 40);
+        }
+      };
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+    }
+
+    document.body.appendChild(el);
+    wheelEl = el;
+    return el;
+  }
+
+  function updateWheelPosition() {
+    if (!wheelOpen || !wheelEl || !wheelTextarea || !wheelAnchorEl) return;
+    if (!wheelTextarea.isConnected || !wheelAnchorEl.isConnected) {
+      closeStickerWheel();
+      return;
+    }
+
+    // Close if preview dialog / wall card is closed or inactive
+    const dialogBackdrop = wheelTextarea.closest('.bb-notice-dialog-backdrop');
+    if (dialogBackdrop && !dialogBackdrop.classList.contains('bb-open')) {
+      closeStickerWheel();
+      return;
+    }
+    const wallCard = wheelTextarea.closest('.bb-wall-card');
+    if (wallCard && !wallCard.classList.contains('bb-wall-card--active')) {
+      closeStickerWheel();
+      return;
+    }
+
+    const rect = wheelAnchorEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) {
+      closeStickerWheel();
+      return;
+    }
+
+    const nextProfile = resolveWheelProfile(rect.width);
+    if (nextProfile !== wheelProfile) {
+      wheelProfile = nextProfile;
+      wheelEl.dataset.swMode = wheelProfile.mode;
+      wheelEl.style.setProperty('--bb-sw-w', `${wheelProfile.stageW}px`);
+      wheelEl.style.setProperty('--bb-sw-h', `${wheelProfile.stageH}px`);
+      wheelEl.style.setProperty('--bb-sw-bubble', `${wheelProfile.bubbleSize}px`);
+      renderWheelFrame();
+    }
+
+    const stageW = wheelProfile.stageW;
+    const stageH = wheelProfile.stageH;
+    const centerX = rect.left + rect.width / 2;
+    const marginX = 8;
+    const clampedLeft = Math.round(
+      Math.min(
+        Math.max(marginX, window.innerWidth - stageW - marginX),
+        Math.max(marginX, centerX - stageW / 2)
+      )
+    );
+    const marginY = 8;
+    let minTop = marginY;
+    if (!dialogBackdrop) {
+      const mainNav = document.querySelector('.main-nav');
+      if (mainNav) {
+        const cs = getComputedStyle(mainNav);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden') {
+          const navRect = mainNav.getBoundingClientRect();
+          if (navRect.height > 0 && navRect.bottom > 0 && navRect.top < window.innerHeight && navRect.bottom <= 120) {
+            minTop = Math.max(marginY, Math.ceil(navRect.bottom) + 4);
+          }
+        }
+      }
+    }
+
+    const gapAbove = wheelProfile.mode === 'wide' ? 6 : 4;
+    const gapBelow = wheelProfile.mode === 'wide' ? 8 : 6;
+    const idealAboveTop = rect.top - stageH - gapAbove;
+    const idealBelowTop = rect.bottom + gapBelow;
+    const maxBottomTop = window.innerHeight - stageH - marginY;
+    const spaceAbove = rect.top - minTop;
+    const spaceBelow = window.innerHeight - rect.bottom;
+
+    let placedBelow = false;
+    let clampedTop;
+    if (idealAboveTop >= minTop) {
+      clampedTop = Math.round(idealAboveTop);
+    } else if (idealBelowTop + stageH <= window.innerHeight - marginY || spaceBelow > spaceAbove) {
+      placedBelow = true;
+      clampedTop = Math.round(Math.max(minTop, Math.min(maxBottomTop, idealBelowTop)));
+    } else {
+      clampedTop = Math.round(minTop);
+    }
+
+    wheelEl.classList.toggle('is-below', placedBelow);
+    wheelEl.dataset.swPlacement = placedBelow ? 'below' : 'above';
+    wheelEl.style.left = `${clampedLeft}px`;
+    wheelEl.style.top = `${clampedTop}px`;
+  }
+
+  function scheduleWheelPositionSync() {
+    if (!wheelOpen || wheelPosRafId) return;
+    wheelPosRafId = requestAnimationFrame(() => {
+      wheelPosRafId = 0;
+      updateWheelPosition();
+    });
+  }
+
+  async function openStickerWheelFor(textarea) {
+    if (!drawerSettings.enabled || !drawerSettings.stickerWheelEnabled || isOpen) return;
+    if (!textarea || !textarea.isConnected) return;
+
+    await loadStickerLocalData();
+    // Re-check after async local storage read in case focus changed or drawer opened
+    if (!drawerSettings.enabled || !drawerSettings.stickerWheelEnabled || isOpen) return;
+    if (document.activeElement !== textarea) return;
+
+    const items = getFavoriteWheelItems();
+    if (!items.length) {
+      closeStickerWheel();
+      return;
+    }
+
+    const el = ensureStickerWheel();
+    if (!el) return;
+
+    const sameTextarea = wheelOpen && wheelTextarea === textarea;
+    const anchor = textarea.closest('.reply-input') || textarea;
+    const anchorRect = anchor.getBoundingClientRect();
+    if (anchorRect.width <= 0 || anchorRect.height <= 0) return;
+
+    wheelTextarea = textarea;
+    wheelAnchorEl = anchor;
+    wheelProfile = resolveWheelProfile(anchorRect.width);
+    wheelItems = items;
+    wheelHoveredName = '';
+
+    if (!sameTextarea) {
+      clearWheelNodes();
+      wheelLoadedCount = Math.min(items.length, WHEEL_INITIAL_LOAD);
+      const initialCenter = Math.min(wheelProfile.halfSlots, Math.max(0, (items.length - 1) / 2));
+      wheelCurrentPos = initialCenter;
+      wheelTargetPos = initialCenter;
+    } else {
+      wheelLoadedCount = Math.min(items.length, Math.max(wheelLoadedCount, WHEEL_INITIAL_LOAD));
+      const maxPos = Math.max(0, items.length - 1);
+      wheelTargetPos = Math.min(maxPos, wheelTargetPos);
+      wheelCurrentPos = Math.min(maxPos, wheelCurrentPos);
+    }
+
+    el.dataset.swMode = wheelProfile.mode;
+    el.style.setProperty('--bb-sw-w', `${wheelProfile.stageW}px`);
+    el.style.setProperty('--bb-sw-h', `${wheelProfile.stageH}px`);
+    el.style.setProperty('--bb-sw-bubble', `${wheelProfile.bubbleSize}px`);
+
+    wheelOpen = true;
+    el.hidden = false;
+    updateWheelMetaBar();
+    updateWheelPosition();
+    renderWheelFrame();
+
+    if (typeof ResizeObserver === 'function') {
+      wheelResizeObserver?.disconnect();
+      wheelResizeObserver = new ResizeObserver(scheduleWheelPositionSync);
+      wheelResizeObserver.observe(anchor);
+    }
+
+    requestAnimationFrame(() => {
+      if (wheelOpen && wheelEl) {
+        wheelEl.classList.add('bb-open');
+      }
+    });
+  }
+
+  function closeStickerWheel() {
+    if (wheelRafId) {
+      cancelAnimationFrame(wheelRafId);
+      wheelRafId = 0;
+    }
+    if (wheelPosRafId) {
+      cancelAnimationFrame(wheelPosRafId);
+      wheelPosRafId = 0;
+    }
+    wheelResizeObserver?.disconnect();
+    wheelResizeObserver = null;
+    wheelOpen = false;
+    wheelTextarea = null;
+    wheelAnchorEl = null;
+    wheelHoveredName = '';
+    if (wheelEl) {
+      wheelEl.classList.remove('bb-open', 'is-dragging', 'is-below');
+      delete wheelEl.dataset.swPlacement;
+      wheelEl.hidden = true;
+    }
+  }
+
+  function refreshOpenStickerWheelItems() {
+    if (!wheelOpen || !wheelEl) return;
+    const nextItems = getFavoriteWheelItems();
+    if (!nextItems.length) {
+      closeStickerWheel();
+      return;
+    }
+    wheelItems = nextItems;
+    wheelLoadedCount = Math.min(nextItems.length, Math.max(wheelLoadedCount, WHEEL_INITIAL_LOAD));
+    const maxPos = Math.max(0, nextItems.length - 1);
+    wheelTargetPos = Math.min(maxPos, wheelTargetPos);
+    wheelCurrentPos = Math.min(maxPos, wheelCurrentPos);
+    clearWheelNodes();
+    updateWheelMetaBar();
+    renderWheelFrame();
+  }
+
+  window.addEventListener('scroll', scheduleWheelPositionSync, true);
+  window.addEventListener('resize', scheduleWheelPositionSync, { passive: true });
 
   // ---------- Inject Trigger inside Quick Reply .option .toolbar ----------
   function injectQuickReplyTrigger() {
@@ -1534,7 +2443,9 @@
     if (replyModal && !replyModal._bbDrawerCloseObserved) {
       replyModal._bbDrawerCloseObserved = true;
       const mo = new MutationObserver(() => {
-        if (isOpen && !replyModal.classList.contains('bb-open') && lastTarget?.kind === 'rte') {
+        if (replyModal.classList.contains('bb-open')) {
+          if (wheelOpen) closeStickerWheel();
+        } else if (isOpen && lastTarget?.kind === 'rte') {
           closeDrawer();
         }
       });
@@ -1558,11 +2469,19 @@
               if (node.matches('.bb-notice-dialog-backdrop') && !node._bbDrawerBackdropObserved) {
                 node._bbDrawerBackdropObserved = true;
                 const bdMo = new MutationObserver(() => {
-                  if (isOpen && !node.classList.contains('bb-open')) {
-                    const targetInDialog =
-                      lastTarget?.kind === 'textarea' &&
-                      (!lastTarget.el.isConnected || lastTarget.el.closest('.bb-notice-dialog-backdrop') === node);
-                    if (targetInDialog) closeDrawer();
+                  if (!node.classList.contains('bb-open')) {
+                    if (isOpen) {
+                      const targetInDialog =
+                        lastTarget?.kind === 'textarea' &&
+                        (!lastTarget.el.isConnected || lastTarget.el.closest('.bb-notice-dialog-backdrop') === node);
+                      if (targetInDialog) closeDrawer();
+                    }
+                    if (
+                      wheelOpen &&
+                      (!wheelTextarea?.isConnected || wheelTextarea.closest('.bb-notice-dialog-backdrop') === node)
+                    ) {
+                      closeStickerWheel();
+                    }
                   }
                 });
                 bdMo.observe(node, { attributes: true, attributeFilter: ['class'] });
@@ -1570,12 +2489,19 @@
             }
           }
           for (const node of m.removedNodes) {
-            if (node instanceof Element && isOpen) {
+            if (node instanceof Element) {
               if (
-                node.matches('.bb-notice-dialog-backdrop') ||
-                (lastTarget?.kind === 'textarea' && !lastTarget.el.isConnected)
+                isOpen &&
+                (node.matches('.bb-notice-dialog-backdrop') ||
+                  (lastTarget?.kind === 'textarea' && !lastTarget.el.isConnected))
               ) {
                 closeDrawer();
+              }
+              if (
+                wheelOpen &&
+                (node.matches('.bb-notice-dialog-backdrop') || !wheelTextarea?.isConnected)
+              ) {
+                closeStickerWheel();
               }
             }
           }
@@ -1588,13 +2514,23 @@
     bodyMo.observe(document.body, { childList: true, subtree: true });
   }
 
-  // Click outside drawer & outside Quick Reply / Comment editors -> auto-close drawer
+  // Click outside drawer / wheel & outside editors -> auto-close cleanly
   document.addEventListener(
     'mousedown',
     (e) => {
-      if (!isOpen) return;
       const t = e.target;
       if (!(t instanceof Element)) return;
+
+      if (wheelOpen) {
+        const insideWheel = Boolean(t.closest('.bb-sticker-wheel'));
+        const clickedActiveTextarea = Boolean(wheelTextarea && t === wheelTextarea);
+        const clickedOtherComment = Boolean(t.closest('.reply-input textarea.content-edit'));
+        if (!insideWheel && !clickedActiveTextarea && !clickedOtherComment) {
+          closeStickerWheel();
+        }
+      }
+
+      if (!isOpen) return;
       if (
         t.closest('.bb-asset-drawer') ||
         t.closest('.bb-ad-rename-backdrop') ||
@@ -1624,6 +2560,12 @@
         lastTarget = target;
         if (isOpen) updateTargetPill();
       }
+      const commentTa = getCommentTextareaFrom(e.target);
+      if (commentTa) {
+        void openStickerWheelFor(commentTa);
+      } else if (wheelOpen && !(e.target instanceof Element && e.target.closest('.bb-sticker-wheel'))) {
+        closeStickerWheel();
+      }
     },
     true
   );
@@ -1639,6 +2581,7 @@
           win.addEventListener('focus', () => {
             lastTarget = { kind: 'rte' };
             if (isOpen) updateTargetPill();
+            if (wheelOpen) closeStickerWheel();
           });
         } catch (_) {}
       };
@@ -1653,11 +2596,19 @@
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape' && isOpen) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (renamingSticker) closeStickerRename();
-        else closeDrawer();
+      if (e.key === 'Escape') {
+        if (isOpen) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (renamingSticker) closeStickerRename();
+          else closeDrawer();
+          return;
+        }
+        if (wheelOpen) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          closeStickerWheel();
+        }
       }
     },
     true
@@ -1697,23 +2648,59 @@
         return;
       }
       if (areaName !== 'local') return;
-      if (CORE?.HISTORY_KEY && changes[CORE.HISTORY_KEY] && isOpen && activeTab === 'cache') {
-        void refreshCacheImages();
+      if (CORE?.HISTORY_KEY && changes[CORE.HISTORY_KEY] && changes[CORE.HISTORY_KEY].newValue !== undefined) {
+        if (isOpen && activeTab === 'cache') {
+          void refreshCacheImages();
+        } else {
+          void historyStore?.load?.().catch(() => {});
+        }
       }
-      if (changes[TEMPLATES_KEY] && templatesLoaded) {
-        templatesList = sanitizeTemplates(changes[TEMPLATES_KEY].newValue);
-        if (isOpen && activeTab === 'templates') renderTemplates();
+      if (changes[TEMPLATES_KEY] && changes[TEMPLATES_KEY].newValue !== undefined) {
+        const nextTemplates = sanitizeTemplates(changes[TEMPLATES_KEY].newValue);
+        syncLocalMirrorFromChange(TEMPLATES_MIRROR_KEY, nextTemplates, changes[TEMPLATES_META_KEY]);
+        if (templatesLoaded) {
+          templatesList = nextTemplates;
+          if (isOpen && activeTab === 'templates') renderTemplates();
+        }
       }
-      if (changes[EXTENDED_RECENT_KEY]) {
+      if (changes[EXTENDED_RECENT_KEY] && changes[EXTENDED_RECENT_KEY].newValue !== undefined) {
         recentStickersCache = sanitizeRecentList(changes[EXTENDED_RECENT_KEY].newValue);
+        syncLocalMirrorFromChange(
+          EXTENDED_RECENT_MIRROR_KEY,
+          recentStickersCache,
+          changes[EXTENDED_RECENT_META_KEY]
+        );
         // Defer re-rendering the open "最近使用" grid so stickers do not jump under the user's cursor while clicking
         recentGridDirty = true;
       }
-      if (changes[STICKER_NAMES_KEY]) {
-        const raw = changes[STICKER_NAMES_KEY].newValue;
-        stickerNamesMap = raw && typeof raw === 'object' ? { ...raw } : {};
+      if (changes[FAVORITE_STICKERS_KEY] && changes[FAVORITE_STICKERS_KEY].newValue !== undefined) {
+        const changed = setFavoriteStickersCache(changes[FAVORITE_STICKERS_KEY].newValue);
+        syncLocalMirrorFromChange(
+          FAVORITE_STICKERS_MIRROR_KEY,
+          favoriteStickersCache,
+          changes[FAVORITE_STICKERS_META_KEY]
+        );
+        if (changed) {
+          if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
+            renderSelectedStickerPack({ preserveScroll: true });
+          }
+          if (wheelOpen) {
+            refreshOpenStickerWheelItems();
+          }
+        }
+      }
+      if (changes[STICKER_NAMES_KEY] && changes[STICKER_NAMES_KEY].newValue !== undefined) {
+        stickerNamesMap = sanitizeStickerNames(changes[STICKER_NAMES_KEY].newValue);
+        syncLocalMirrorFromChange(
+          STICKER_NAMES_MIRROR_KEY,
+          stickerNamesMap,
+          changes[STICKER_NAMES_META_KEY]
+        );
         if (isOpen && activeTab === 'symbols' && activeSymbolSub === 'sticker' && stickerPacks) {
           renderSelectedStickerPack();
+        }
+        if (wheelOpen) {
+          refreshOpenStickerWheelItems();
         }
       }
       if (changes[TAB_STATE_KEY]) {
@@ -1732,6 +2719,8 @@
     bindEditorFocus();
     observeModalClosures();
     observeDynamicDom();
+    void loadStickerLocalData();
+    void historyStore?.load?.().catch(() => {});
   }
 
   if (document.readyState === 'loading') {

@@ -1076,3 +1076,408 @@ html[data-theme="dark"] .bb-notice-dialog-body .bb-x-right .sort-reply:hover {
   background: rgba(255, 255, 255, 0.07) !important;
   color: #e4e4e7 !important;
 }
+
+/* =========================================================
+ * Shared Right Sidebar: Compact Non-Wrapping Moderator Bar
+ * Applies to #BH-slave .FM-rbox14 on B.php, C.php, and Co.php.
+ * Pre-locks 44px height at document_start so DOM enhancement
+ * causes zero CLS; stacked circular avatars + >6 overflow dialog.
+ * ========================================================= */
+#BH-slave .BH-rbox.FM-rbox14:has(> .FM-rbox14-master a > img) {
+  border-radius: 10px !important;
+  overflow: visible !important;
+}
+
+#BH-slave .BH-rbox.FM-rbox14:has(> .FM-rbox14-master:only-child a > img) {
+  padding: 0 !important;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master:has(a > img) {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  height: 44px !important;
+  padding: 0 11px !important;
+  margin: 0 !important;
+  border-bottom: none !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+}
+
+/* Reserve exact 44px card slot while hiding raw native content until initModeratorBar() finishes */
+@keyframes bb-mod-unenhanced-failsafe {
+  0%, 99% {
+    opacity: 0;
+    visibility: hidden;
+  }
+  100% {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@keyframes bb-mod-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master:has(a > img):not(.bb-mod-bar) {
+  opacity: 0;
+  visibility: hidden;
+  animation: bb-mod-unenhanced-failsafe 1.8s linear forwards;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar {
+  opacity: 1;
+  visibility: visible;
+  animation: bb-mod-fade-in 0.14s ease both;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-bar-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #18181b;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-bar-title {
+  color: #ececef;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:hover {
+  color: #117e96;
+  background: rgba(17, 126, 150, 0.1);
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:focus-visible {
+  outline: 2px solid #117e96;
+  outline-offset: 1px;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count {
+  color: #9ea0a8;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:hover {
+  color: #22b8cf;
+  background: rgba(34, 184, 207, 0.14);
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-count:focus-visible {
+  outline-color: #22b8cf;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatars {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatar {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 24px !important;
+  height: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  border: 2px solid #ffffff !important;
+  background: #ffffff;
+  text-decoration: none;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatar {
+  border-color: #1c1c1c !important;
+  background: #1c1c1c;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatar + .bb-mod-avatar {
+  margin-left: -7px !important;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatar:hover {
+  transform: translateY(-2px) scale(1.14);
+  border-color: #117e96 !important;
+  z-index: 10;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatar:hover {
+  border-color: #22b8cf !important;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-avatar img {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+  display: block !important;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-more-btn {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-width: 24px;
+  margin: 0 0 0 -6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background: #eef2f6;
+  color: #117e96;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-more-btn {
+  border-color: #1c1c1c;
+  background: #27272c;
+  color: #22b8cf;
+}
+
+#BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-more-btn:hover {
+  background: #117e96;
+  border-color: #117e96;
+  color: #ffffff;
+  transform: translateY(-2px) scale(1.06);
+  z-index: 11;
+}
+
+html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-mod-more-btn:hover {
+  background: #22b8cf;
+  border-color: #22b8cf;
+  color: #0b1619;
+}
+
+/* Moderator Full-List Dialog (opened when > 6 moderators) */
+.bb-mod-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s ease, visibility 0.16s ease;
+}
+
+.bb-mod-dialog-backdrop.bb-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.bb-mod-dialog {
+  width: min(760px, calc(100vw - 40px));
+  max-height: min(78vh, 700px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
+  overflow: hidden;
+  color: #18181b;
+  transform: translateY(10px) scale(0.985);
+  transition: transform 0.18s ease;
+}
+
+html[data-theme="dark"] .bb-mod-dialog {
+  background: #202023;
+  border-color: #36363b;
+  box-shadow: 0 24px 68px rgba(0, 0, 0, 0.75);
+  color: #f4f4f5;
+}
+
+.bb-mod-dialog-backdrop.bb-open .bb-mod-dialog {
+  transform: translateY(0) scale(1);
+}
+
+.bb-mod-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-mod-dialog-head {
+  background: #26262a;
+  border-bottom-color: #35353a;
+}
+
+.bb-mod-dialog-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.bb-mod-dialog-close {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: #666666;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.bb-mod-dialog-close:hover {
+  background: rgba(0, 0, 0, 0.07);
+  color: #222222;
+}
+
+html[data-theme="dark"] .bb-mod-dialog-close {
+  color: #a7a6ad;
+}
+
+html[data-theme="dark"] .bb-mod-dialog-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.bb-mod-dialog-body {
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.22) transparent;
+}
+
+html[data-theme="dark"] .bb-mod-dialog-body {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+@media (max-width: 680px) {
+  .bb-mod-dialog-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.bb-mod-dialog-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f7f8fa;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  text-decoration: none !important;
+  color: #18181b !important;
+  min-width: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+}
+
+.bb-mod-dialog-item:hover {
+  background: rgba(17, 126, 150, 0.1);
+  border-color: rgba(17, 126, 150, 0.3);
+  transform: translateY(-1px);
+}
+
+html[data-theme="dark"] .bb-mod-dialog-item {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #ececef !important;
+}
+
+html[data-theme="dark"] .bb-mod-dialog-item:hover {
+  background: rgba(34, 184, 207, 0.15);
+  border-color: rgba(34, 184, 207, 0.34);
+}
+
+.bb-mod-dialog-item img {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 50% !important;
+  border: 1.5px solid rgba(17, 126, 150, 0.3) !important;
+  object-fit: cover !important;
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-mod-dialog-item img {
+  border-color: rgba(34, 184, 207, 0.36) !important;
+}
+
+.bb-mod-dialog-uid {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.bb-mod-dialog-ext {
+  font-size: 11px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .bb-mod-dialog-ext {
+  color: #9ea0a8;
+}
