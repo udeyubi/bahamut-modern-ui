@@ -1498,3 +1498,21 @@ html[data-theme="dark"] .bb-mod-dialog-ext {
 [data-tippy-root]:has(.tag-list) {
   z-index: 970 !important;
 }
+
+/* =========================================================
+ * Bahamut Spoiler Image Containment (.is-spoiler-text:has(img))
+ * Native forum-spoiler.css omits `position: relative` and relies on
+ * Forum.C.bindSpoilerEvent() running once on initial page load.
+ * Dynamically hydrated posts (autopager, quick-reply auto-load,
+ * thread watcher, quick preview / notification wall) otherwise let
+ * ::after (100% x 100%) expand over the entire post card or preview pane.
+ * ========================================================= */
+.c-article__content .is-spoiler-text:has(img) {
+  position: relative !important;
+  max-width: 100%;
+}
+
+.bb-x-card-body-wrap .c-article__content .is-spoiler-text:has(img) img,
+.bb-notice-dialog-body .bb-x-left .c-article__content .is-spoiler-text:has(img) img {
+  margin: 0 !important;
+}

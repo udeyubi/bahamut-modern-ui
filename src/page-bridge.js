@@ -167,6 +167,51 @@
     }
   }
 
+  function bindPostSpoilers(postEl, dialogBackdrop = null) {
+    if (!postEl) return;
+    const spoilers = postEl.querySelectorAll('.c-article .c-article__content .is-spoiler-text');
+    if (spoilers.length === 0) return;
+
+    for (const el of spoilers) {
+      if (el.dataset.bbSpoilerBound === '1') continue;
+      // On initial-load main-page posts, Bahamut's Forum.C.bindSpoilerEvent() already attached
+      // both click reveal and Tippy; avoid stacking duplicate handlers on post resyncs.
+      if (!dialogBackdrop && el._tippy) {
+        el.dataset.bbSpoilerBound = '1';
+        if (el.querySelector('img')) {
+          el.style.position = 'relative';
+        }
+        continue;
+      }
+      el.dataset.bbSpoilerBound = '1';
+
+      if (el.querySelector('img')) {
+        el.style.position = 'relative';
+      }
+
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try { el._tippy?.destroy?.(); } catch (_) {}
+        el.replaceWith(...el.childNodes);
+      });
+
+      if (!el._tippy && typeof window.tippy === 'function') {
+        try {
+          window.tippy(el, {
+            theme: getDialogTippyTheme(),
+            placement: 'bottom',
+            allowHTML: true,
+            followCursor: true,
+            offset: [-20, 20],
+            appendTo: () => dialogBackdrop || document.body,
+            content: '<div class="spoiler-tippy">查看暴雷</div>'
+          });
+        } catch (_) {}
+      }
+    }
+  }
+
   function enhanceDialogPostMenus(container) {
     if (!container) return;
     const dialogBackdrop = container.closest('.bb-notice-dialog-backdrop') || document.body;
@@ -948,6 +993,13 @@
         try {
           bindPostStickerClicks(postEl);
         } catch (_) {}
+
+        try {
+          const dialogBackdrop = isNoticeDialog
+            ? container.closest('.bb-notice-dialog-backdrop') || null
+            : null;
+          bindPostSpoilers(postEl, dialogBackdrop);
+        } catch (_) {}
       }
 
       // Idempotent global tippy & honor binders (they filter by :not([aria-expanded]) / honors-done)
@@ -989,7 +1041,7 @@
       });
     }
     document.querySelectorAll('[data-tippy-root]').forEach((r) => {
-      if (r.querySelector('.usercard, #gpbpList, .dropdown-menu, .tag-list, .baha_gif, .add-gif_box')) {
+      if (r.querySelector('.usercard, #gpbpList, .dropdown-menu, .tag-list, .baha_gif, .add-gif_box, .spoiler-tippy')) {
         roots.add(r);
       }
     });

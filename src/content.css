@@ -1497,6 +1497,19 @@ html[data-theme="dark"] .main-container__center .c-article__content a.photoswipe
   border-radius: 0 !important;
 }
 
+/* Prevent inline-block .is-spoiler-text wrapping a fixed-frame photoswipe image from
+ * collapsing to ~7px wide before lazyload resolves, and keep margin aligned on reveal.
+ * Note: keep all :has() top-level (CSS forbids nested :has()). */
+.main-container__center .c-article__content .is-spoiler-text:has(a.photoswipe-image):not(:has(img[src*="im.bahamut.com.tw/sticker/"])):not(:has(img[data-src*="im.bahamut.com.tw/sticker/"])):not(:has(img[src*="/editor/emotion/"])) {
+  width: 100%;
+  max-width: 640px;
+  margin: 10px 0;
+}
+
+.main-container__center .c-article__content .is-spoiler-text a.photoswipe-image:not(:has(> img[src*="im.bahamut.com.tw/sticker/"])):not(:has(> img[data-src*="im.bahamut.com.tw/sticker/"])):not(:has(> img[src*="/editor/emotion/"])) {
+  margin: 0 !important;
+}
+
 .bb-x-card-body-wrap .c-post__body__buttonbar {
   margin-top: 14px !important;
   padding-top: 10px !important;
