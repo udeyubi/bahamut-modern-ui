@@ -1498,6 +1498,65 @@
     );
   });
 
+  const PENDING_EDITOR_POST_KEY = 'bb_pending_editor_post_v1';
+
+  function installEditorPostCooldownTracker() {
+    const pathname = location.pathname || '';
+    if (/^\/post2\.php$/i.test(pathname)) {
+      // Landed on post2.php error page instead of redirecting to C.php -> clear pending marker
+      try { sessionStorage.removeItem(PENDING_EDITOR_POST_KEY); } catch (_) {}
+      return;
+    }
+
+    const isLegacyEditor = /^\/post1\.php$/i.test(pathname);
+    const isNewEditor = /^\/post(?:\/|$)/i.test(pathname);
+    if (!isLegacyEditor && !isNewEditor) return;
+
+    // Exclude edit mode (editing an existing post does not trigger Bahamut's 60s new-post cooldown)
+    if (isNewEditor && /\/edit(?:\/|$)/i.test(pathname)) return;
+    if (isLegacyEditor && new URLSearchParams(location.search).get('type') === '3') return;
+
+    const isPost2Form = (form) => {
+      if (!form || typeof form.getAttribute !== 'function') return false;
+      const action = form.getAttribute('action') || form.action || '';
+      if (!/post2\.php/i.test(action)) return false;
+      const typeVal = String(form.elements?.type?.value || form.querySelector?.('input[name="type"]')?.value || '');
+      if (typeVal === '3') return false;
+      return true;
+    };
+
+    const markPending = () => {
+      try {
+        sessionStorage.setItem(
+          PENDING_EDITOR_POST_KEY,
+          JSON.stringify({ ts: Date.now(), path: pathname })
+        );
+      } catch (_) {}
+    };
+
+    if (!window.__bbEditorPostHooked) {
+      window.__bbEditorPostHooked = true;
+      const origSubmit = HTMLFormElement.prototype.submit;
+      if (typeof origSubmit === 'function') {
+        HTMLFormElement.prototype.submit = function bbTrackedFormSubmit() {
+          try {
+            if (isPost2Form(this)) markPending();
+          } catch (_) {}
+          return origSubmit.apply(this, arguments);
+        };
+      }
+      window.addEventListener(
+        'submit',
+        (e) => {
+          try {
+            if (!e.defaultPrevented && isPost2Form(e.target)) markPending();
+          } catch (_) {}
+        },
+        false
+      );
+    }
+  }
+
   if (isPostPage) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initPageBridge, { once: true });
@@ -1509,6 +1568,7 @@
       bindMainPageCommentSorts();
     }, { once: true });
   } else {
+    installEditorPostCooldownTracker();
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', installBookmarkSafetyPatch, { once: true });
     } else {

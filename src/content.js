@@ -7,6 +7,7 @@
   const MY_POSTS_LAST_FLOOR_KEY = 'bb_my_posts_last_floor';
   const SLIDE_TO_SEND_KEY = 'bb_slide_to_send';
   const POST_COOLDOWN_KEY = 'bb_quick_post_cooldown_v1';
+  const PENDING_EDITOR_POST_KEY = 'bb_pending_editor_post_v1';
   const POST_COOLDOWN_MS = 60_000;
   const SLIDE_CONFIRM_MS = 500;
   const SLIDE_ERROR_MS = 1200;
@@ -846,6 +847,23 @@
       } catch (_) {}
       slideToSendCtrl?.syncCooldown();
     }
+
+    // Consume one-shot pending marker written by page-bridge.js when user posted via full editor (/post/... or post1.php)
+    try {
+      const rawPending = sessionStorage.getItem(PENDING_EDITOR_POST_KEY);
+      if (rawPending) {
+        sessionStorage.removeItem(PENDING_EDITOR_POST_KEY);
+        const parsed = JSON.parse(rawPending);
+        const ts = Number(parsed?.ts) || 0;
+        const elapsed = Date.now() - ts;
+        if (ts > 0 && elapsed >= 0 && elapsed < 30_000) {
+          const remainingMs = POST_COOLDOWN_MS - elapsed;
+          if (remainingMs > 1000) {
+            recordPostCooldown(remainingMs);
+          }
+        }
+      }
+    } catch (_) {}
 
     // React to no-reload posting lifecycle events from page-bridge.js
     window.addEventListener('bb:post-submitting', () => {
