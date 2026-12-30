@@ -12,10 +12,7 @@
     'maple',
     'rain',
     'sakura',
-    'fireflies',
-    'embers',
-    'meteors',
-    'bubbles'
+    'meteors'
   ]);
   const LAYERS = Object.freeze(['front', 'back']);
 
@@ -48,33 +45,12 @@
       backdropDark: 'linear-gradient(145deg, #241322 0%, #311a2c 55%, #23162a 100%)',
       backdropLight: 'linear-gradient(145deg, #fce7f3 0%, #fdf2f8 55%, #fff1f5 100%)'
     }),
-    fireflies: Object.freeze({
-      id: 'fireflies',
-      label: '螢火蟲',
-      swatch: '#a3e635',
-      backdropDark: 'linear-gradient(145deg, #0b1914 0%, #132820 55%, #0f211c 100%)',
-      backdropLight: 'linear-gradient(145deg, #ecfccb 0%, #f0fdf4 55%, #fefce8 100%)'
-    }),
-    embers: Object.freeze({
-      id: 'embers',
-      label: '餘燼',
-      swatch: '#fb7185',
-      backdropDark: 'linear-gradient(145deg, #1b0c0c 0%, #2b1210 55%, #1c0f12 100%)',
-      backdropLight: 'linear-gradient(145deg, #fee2e2 0%, #ffedd5 55%, #fff1f2 100%)'
-    }),
     meteors: Object.freeze({
       id: 'meteors',
       label: '流星',
       swatch: '#818cf8',
       backdropDark: 'linear-gradient(145deg, #090d1f 0%, #131b38 55%, #1a1f42 100%)',
       backdropLight: 'linear-gradient(145deg, #e0e7ff 0%, #e8eeff 55%, #eef2ff 100%)'
-    }),
-    bubbles: Object.freeze({
-      id: 'bubbles',
-      label: '泡泡',
-      swatch: '#2dd4bf',
-      backdropDark: 'linear-gradient(145deg, #0b1d28 0%, #112b3a 55%, #123344 100%)',
-      backdropLight: 'linear-gradient(145deg, #ccfbf1 0%, #e0f2fe 55%, #f0fdfa 100%)'
     })
   });
 

@@ -1606,7 +1606,7 @@ body {
 
 .bb-ambient-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
 
@@ -1614,9 +1614,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   height: 29px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: 7px;
   border: 1px solid var(--bb-border);
   background: var(--bb-surface-subtle);

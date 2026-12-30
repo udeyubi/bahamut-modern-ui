@@ -52,7 +52,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
   assert(initPopup.exists && initPopup.checked === false && initPopup.subHidden === true, 'Ambient section initializes disabled and collapsed', initPopup);
-  assert(initPopup.pills.length === 8, 'All 8 ambient effect pills are rendered', initPopup);
+  assert(initPopup.pills.length === 5, 'All 5 ambient effect pills are rendered', initPopup);
   assert(!initPopup.overflowX, 'Popup Personalize tab has zero horizontal overflow', initPopup);
 
   // Enable via real click
@@ -173,19 +173,17 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   );
   await screenshot('harness/.artifacts/verify_ambient_sakura_dark.png');
 
-  // 4. Verify Fireflies, Embers, Meteors, Bubbles on dark C.php (screenshots for visual audit)
-  for (const eff of ['fireflies', 'embers', 'meteors', 'bubbles']) {
-    await setViaPopup({ enabled: true, effect: eff, layer: 'front', density: 70, speed: 100, opacity: 85 });
-    await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
-    await sleep(500);
-    const meta = await inspectCanvasMeta();
-    assert(
-      meta.mounted && meta.effect === eff && meta.renderer === 'worker' && meta.rendered === '1',
-      `${eff} mounts and renders on OffscreenCanvas Worker`,
-      meta
-    );
-    await screenshot(`harness/.artifacts/verify_ambient_${eff}_dark.png`);
-  }
+  // 4. Verify Meteors on dark C.php (screenshot for visual audit)
+  await setViaPopup({ enabled: true, effect: 'meteors', layer: 'front', density: 70, speed: 100, opacity: 85 });
+  await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
+  await sleep(500);
+  const meteorMeta = await inspectCanvasMeta();
+  assert(
+    meteorMeta.mounted && meteorMeta.effect === 'meteors' && meteorMeta.renderer === 'worker' && meteorMeta.rendered === '1',
+    'meteors mounts and renders on OffscreenCanvas Worker',
+    meteorMeta
+  );
+  await screenshot('harness/.artifacts/verify_ambient_meteors_dark.png');
 
   // 5. Verify Cross-Page Continuity (C.php -> B.php preserves exact seed & advances simTime)
   const beforeNav = await evalJs(`(() => {
@@ -199,7 +197,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
       cacheEffect: cache?.effect || ''
     };
   })()`);
-  assert(Boolean(beforeNav.seed) && beforeNav.cacheEnabled && beforeNav.cacheEffect === 'bubbles', 'Seed and settings cache ready before C->B navigation', beforeNav);
+  assert(Boolean(beforeNav.seed) && beforeNav.cacheEnabled && beforeNav.cacheEffect === 'meteors', 'Seed and settings cache ready before C->B navigation', beforeNav);
 
   await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/B.php?bsn=60030' });
   await sleep(1200);
@@ -217,7 +215,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
   assert(
-    afterNavB.mounted && afterNavB.effect === 'bubbles' && afterNavB.renderer === 'worker' && afterNavB.rendered === '1' && afterNavB.seed === beforeNav.seed,
+    afterNavB.mounted && afterNavB.effect === 'meteors' && afterNavB.renderer === 'worker' && afterNavB.rendered === '1' && afterNavB.seed === beforeNav.seed,
     'C.php -> B.php preserves exact seed and runs OffscreenCanvas Worker immediately',
     { beforeNav, afterNavB }
   );
