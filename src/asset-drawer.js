@@ -2391,7 +2391,9 @@
     if (replyModal && !replyModal._bbDrawerCloseObserved) {
       replyModal._bbDrawerCloseObserved = true;
       const mo = new MutationObserver(() => {
-        if (isOpen && !replyModal.classList.contains('bb-open') && lastTarget?.kind === 'rte') {
+        if (replyModal.classList.contains('bb-open')) {
+          if (wheelOpen) closeStickerWheel();
+        } else if (isOpen && lastTarget?.kind === 'rte') {
           closeDrawer();
         }
       });
@@ -2469,9 +2471,9 @@
 
       if (wheelOpen) {
         const insideWheel = Boolean(t.closest('.bb-sticker-wheel'));
-        const insideActiveReply = Boolean(wheelAnchorEl && wheelAnchorEl.contains(t));
+        const clickedActiveTextarea = Boolean(wheelTextarea && t === wheelTextarea);
         const clickedOtherComment = Boolean(t.closest('.reply-input textarea.content-edit'));
-        if (!insideWheel && !insideActiveReply && !clickedOtherComment) {
+        if (!insideWheel && !clickedActiveTextarea && !clickedOtherComment) {
           closeStickerWheel();
         }
       }
@@ -2527,6 +2529,7 @@
           win.addEventListener('focus', () => {
             lastTarget = { kind: 'rte' };
             if (isOpen) updateTargetPill();
+            if (wheelOpen) closeStickerWheel();
           });
         } catch (_) {}
       };
