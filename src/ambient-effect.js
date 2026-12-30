@@ -6,17 +6,20 @@
   if (!CORE || !RENDERER_FACTORY) return;
 
   const CANVAS_ID = 'bb-ambient-canvas';
+  const BOOT_CANVAS_ID = 'bb-ambient-boot';
   const MAX_DPR = 1.5;
   const TARGET_FRAME_MS = 1000 / 60; // Smooth 60 FPS cap (saves >55% GPU bandwidth on 144Hz+ displays)
   const MAX_DT_SEC = 0.05;
 
   let settings = { ...CORE.DEFAULT_SETTINGS };
   let canvas = null;
+  let bootCanvas = null;
   let mainCtx = null;
   let mainRenderer = null;
   let worker = null;
   let workerBlobUrl = '';
   let useWorker = false;
+  let workerReady = false;
 
   let viewW = 0;
   let viewH = 0;
@@ -27,7 +30,7 @@
   let isDarkTheme = false;
 
   // Piecewise-linear deterministic clock owned synchronously on main thread
-  // so `pagehide` can persist exact `simTime` without any async worker round-trip.
+  // so `pagehide` persists exact `simTime` without any async worker round-trip.
   let simSeed = 0;
   let baseSimTime = 0;
   let clockStartMs = 0;
@@ -144,6 +147,70 @@
     savePlaybackState();
   }
 
+  // ---------- Frame-0 Synchronous Boot Placeholder (Zero-Gap First Paint) ----------
+
+  function removeBootCanvas() {
+    if (bootCanvas) {
+      bootCanvas.remove();
+      bootCanvas = null;
+    } else {
+      document.getElementById(BOOT_CANVAS_ID)?.remove();
+    }
+  }
+
+  function paintInstantBootCanvas() {
+    if (!document.body || workerReady) return;
+    if (!bootCanvas) {
+      bootCanvas = document.getElementById(BOOT_CANVAS_ID);
+      if (!bootCanvas) {
+        bootCanvas = document.createElement('canvas');
+        bootCanvas.id = BOOT_CANVAS_ID;
+        bootCanvas.setAttribute('aria-hidden', 'true');
+        bootCanvas.style.cssText =
+          'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;contain:strict;display:block;transform:translateZ(0);';
+        document.body.appendChild(bootCanvas);
+      }
+    }
+    bootCanvas.style.zIndex = settings.layer === 'back' ? '-1' : '85';
+    if (settings.layer === 'back') {
+      const bgStage = document.getElementById('bb-bg-stage');
+      if (bgStage && (bootCanvas.compareDocumentPosition(bgStage) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        bgStage.insertAdjacentElement('afterend', bootCanvas);
+      }
+    }
+
+    const bw = Math.round(viewW * dpr);
+    const bh = Math.round(viewH * dpr);
+    if (bootCanvas.width !== bw || bootCanvas.height !== bh) {
+      bootCanvas.width = bw;
+      bootCanvas.height = bh;
+    }
+    const bctx = bootCanvas.getContext('2d', { alpha: true });
+    if (!bctx) return;
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Draw 1 single synchronous frame at current simTime so particles are ALREADY visible on first-paint!
+    const bootRenderer = RENDERER_FACTORY(
+      (w, h) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        return c;
+      },
+      { miniPreview: false }
+    );
+    bootRenderer.configure({
+      viewW,
+      viewH,
+      isDark: isDarkTheme,
+      seed: simSeed,
+      effect: settings.effect,
+      density: settings.density
+    });
+    bootRenderer.render(bctx, getCurrentSimTime(), 0, settings.speed / 100, settings.opacity);
+    bootCanvas.dataset.rendered = '1';
+  }
+
   // ---------- OffscreenCanvas Worker Bootstrap (Zero Main-Thread Stutter) ----------
 
   function buildWorkerSource() {
@@ -156,7 +223,6 @@ let renderer = null;
 let running = false;
 let rafId = 0;
 let lastDrawMs = 0;
-let lastSimT = 0;
 let baseSimTime = 0;
 let clockStartMs = 0;
 let speedMul = 1;
@@ -173,7 +239,6 @@ function drawOnce(nowMs) {
   const simT = currentSimTime();
   const dt = lastDrawMs ? Math.min(0.05, Math.max(0.001, (nowMs - lastDrawMs) / 1000)) : 0.016;
   lastDrawMs = nowMs;
-  lastSimT = simT;
   renderer.render(ctx, simT, dt, speedMul, opacityPct);
   if (!notifiedFirstFrame) {
     notifiedFirstFrame = true;
@@ -289,6 +354,7 @@ self.onmessage = (e) => {
       workerBlobUrl = '';
     }
     useWorker = false;
+    workerReady = false;
   }
 
   // ---------- Main-Thread 60 FPS Fallback ----------
@@ -354,13 +420,17 @@ self.onmessage = (e) => {
     if (!canvas) return;
     measureViewport();
     if (useWorker && worker) {
+      if (!workerReady && bootCanvas) {
+        paintInstantBootCanvas();
+      }
       postWorkerState('sync');
       return;
     }
     if (!mainCtx || !mainRenderer) return;
     const bw = Math.round(viewW * dpr);
     const bh = Math.round(viewH * dpr);
-    if (canvas.width !== bw || canvas.height !== bh) {
+    const resized = canvas.width !== bw || canvas.height !== bh;
+    if (resized) {
       canvas.width = bw;
       canvas.height = bh;
     }
@@ -373,6 +443,10 @@ self.onmessage = (e) => {
       effect: settings.effect,
       density: settings.density
     });
+    // Immediately redraw after resize wipe so canvas never flashes blank!
+    if (resized) {
+      mainRenderer.render(mainCtx, getCurrentSimTime(), 0, settings.speed / 100, settings.opacity);
+    }
   }
 
   function disconnectBodyObserver() {
@@ -409,11 +483,13 @@ self.onmessage = (e) => {
 
   function initFallbackOnFreshCanvas() {
     terminateWorker();
+    removeBootCanvas();
     if (canvas) {
       const replacement = document.createElement('canvas');
       replacement.id = CANVAS_ID;
       replacement.setAttribute('aria-hidden', 'true');
-      replacement.style.cssText = canvas.style.cssText;
+      replacement.style.cssText =
+        'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;contain:strict;display:block;transform:translateZ(0);will-change:transform;';
       canvas.replaceWith(replacement);
       canvas = replacement;
     }
@@ -450,20 +526,31 @@ self.onmessage = (e) => {
       measureViewport();
       if (supportsOffscreenWorker()) {
         try {
+          // 1. Paint instant Frame-0 placeholder synchronously BEFORE first-paint (0ms blank gap!)
+          paintInstantBootCanvas();
+          // Hide worker canvas until its first GPU frame commits, then swap cleanly in 1 rAF
+          canvas.style.opacity = '0';
+
           const blob = new Blob([buildWorkerSource()], { type: 'application/javascript' });
           workerBlobUrl = URL.createObjectURL(blob);
           worker = new Worker(workerBlobUrl);
           worker.onmessage = (e) => {
             if (e.data?.type === 'ready' && canvas) {
+              workerReady = true;
               canvas.dataset.rendered = '1';
+              canvas.style.opacity = '1';
+              // Wait 1 compositor frame so Worker's committed frame is on screen before removing boot canvas
+              requestAnimationFrame(() => {
+                removeBootCanvas();
+              });
             }
           };
           worker.onerror = () => {
-            // Gracefully fall back to main thread if worker fails at runtime
             initFallbackOnFreshCanvas();
           };
           const offscreen = canvas.transferControlToOffscreen();
           useWorker = true;
+          workerReady = false;
           worker.postMessage(
             {
               type: 'init',
@@ -487,6 +574,8 @@ self.onmessage = (e) => {
           return true;
         } catch (_) {
           terminateWorker();
+          removeBootCanvas();
+          if (canvas) canvas.style.opacity = '1';
         }
       }
 
@@ -511,6 +600,7 @@ self.onmessage = (e) => {
     disconnectBodyObserver();
     stopMainLoop();
     terminateWorker();
+    removeBootCanvas();
     mainCtx = null;
     mainRenderer = null;
     if (canvas) {

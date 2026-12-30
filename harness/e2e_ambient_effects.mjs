@@ -161,29 +161,20 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
 
-  // 3. Verify Sakura on C.php dark + OffscreenCanvas Worker active
-  await setViaPopup({ enabled: true, effect: 'sakura', layer: 'front', density: 70, speed: 100, opacity: 85 });
-  await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
-  await sleep(450);
-  const sakuraMeta = await inspectCanvasMeta();
-  assert(
-    sakuraMeta.mounted && sakuraMeta.effect === 'sakura' && sakuraMeta.renderer === 'worker' && sakuraMeta.rendered === '1' && sakuraMeta.zIndex === '85',
-    'Sakura mounts with OffscreenCanvas Worker rendered=1 and z-index 85',
-    sakuraMeta
-  );
-  await screenshot('harness/.artifacts/verify_ambient_sakura_dark.png');
-
-  // 4. Verify Meteors on dark C.php (screenshot for visual audit)
-  await setViaPopup({ enabled: true, effect: 'meteors', layer: 'front', density: 70, speed: 100, opacity: 85 });
-  await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
-  await sleep(500);
-  const meteorMeta = await inspectCanvasMeta();
-  assert(
-    meteorMeta.mounted && meteorMeta.effect === 'meteors' && meteorMeta.renderer === 'worker' && meteorMeta.rendered === '1',
-    'meteors mounts and renders on OffscreenCanvas Worker',
-    meteorMeta
-  );
-  await screenshot('harness/.artifacts/verify_ambient_meteors_dark.png');
+  // 3. Verify all 5 upgraded effects on dark C.php (OffscreenCanvas Worker active + boot canvas cleaned up)
+  for (const eff of ['snow', 'maple', 'rain', 'sakura', 'meteors']) {
+    await setViaPopup({ enabled: true, effect: eff, layer: 'front', density: 70, speed: 100, opacity: 88 });
+    await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
+    await sleep(550);
+    const meta = await inspectCanvasMeta();
+    const hasStaleBoot = await evalJs(`Boolean(document.getElementById('bb-ambient-boot'))`);
+    assert(
+      meta.mounted && meta.effect === eff && meta.renderer === 'worker' && meta.rendered === '1' && !hasStaleBoot,
+      `${eff} mounts on OffscreenCanvas Worker and cleans up Frame-0 boot canvas`,
+      { meta, hasStaleBoot }
+    );
+    await screenshot(`harness/.artifacts/verify_ambient_v2_${eff}_dark.png`);
+  }
 
   // 5. Verify Cross-Page Continuity (C.php -> B.php preserves exact seed & advances simTime)
   const beforeNav = await evalJs(`(() => {
