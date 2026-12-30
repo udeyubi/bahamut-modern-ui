@@ -8,9 +8,87 @@
   let currentGallery = [];
   let activeImage = null;
   let activeSlideEl = null;
+  let activeShownAt = 0;
+  let activeMotionOriginAt = 0;
   let rotateTimer = null;
   let xfadeToken = 0;
   let pendingRender = null;
+
+  function parsePlaybackState(raw) {
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const imageId = typeof parsed.imageId === 'string' ? parsed.imageId.trim() : '';
+      const shownAt = Number(parsed.shownAt);
+      const motionOriginAt = Number(parsed.motionOriginAt);
+      if (!imageId || !Number.isFinite(shownAt) || shownAt <= 0) return null;
+      return {
+        imageId,
+        shownAt,
+        motionOriginAt: Number.isFinite(motionOriginAt) && motionOriginAt > 0 ? motionOriginAt : shownAt
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function readPlaybackState() {
+    try {
+      const sess = parsePlaybackState(sessionStorage.getItem(CORE.PLAYBACK_STATE_KEY));
+      if (sess) return sess;
+    } catch (_) {}
+
+    // New tab (e.g. middle-click / noopener): seed once from fresh localStorage hint, then run per-tab
+    try {
+      const hint = parsePlaybackState(localStorage.getItem(CORE.PLAYBACK_HINT_KEY));
+      const now = Date.now();
+      if (hint && now >= hint.shownAt && now - hint.shownAt <= CORE.PLAYBACK_HINT_TTL_MS) {
+        try {
+          sessionStorage.setItem(CORE.PLAYBACK_STATE_KEY, JSON.stringify(hint));
+        } catch (_) {}
+        return hint;
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
+  function writePlaybackState(imageId, shownAt, motionOriginAt) {
+    if (!imageId) return;
+    const payload = JSON.stringify({
+      imageId,
+      shownAt: Number.isFinite(shownAt) && shownAt > 0 ? shownAt : Date.now(),
+      motionOriginAt: Number.isFinite(motionOriginAt) && motionOriginAt > 0 ? motionOriginAt : Date.now()
+    });
+    try {
+      sessionStorage.setItem(CORE.PLAYBACK_STATE_KEY, payload);
+      sessionStorage.setItem(CORE.LAST_PICK_SESSION_KEY, imageId);
+    } catch (_) {}
+    try {
+      localStorage.setItem(CORE.PLAYBACK_HINT_KEY, payload);
+    } catch (_) {}
+  }
+
+  function clearPlaybackState() {
+    activeShownAt = 0;
+    activeMotionOriginAt = 0;
+    try {
+      sessionStorage.removeItem(CORE.PLAYBACK_STATE_KEY);
+    } catch (_) {}
+  }
+
+  function applyMotionPhase(slideEl, motionOriginAt, now = Date.now()) {
+    if (!slideEl) return;
+    const cycle = CORE.KEN_BURNS_CYCLE_MS || 28000;
+    const elapsed = motionOriginAt > 0 ? Math.max(0, now - motionOriginAt) : 0;
+    const phaseMs = elapsed % cycle;
+    if (phaseMs > 0) {
+      slideEl.style.animationDelay = `-${phaseMs}ms`;
+    } else {
+      slideEl.style.removeProperty('animation-delay');
+    }
+  }
 
   function getOverlayGradients(overlay) {
     if (overlay === 'left-fade') {
@@ -100,6 +178,7 @@
     pendingRender = null;
     activeImage = null;
     activeSlideEl = null;
+    clearPlaybackState();
     document.getElementById('bb-bg-stage')?.remove();
     const html = document.documentElement;
     if (!html) return;
@@ -146,7 +225,7 @@
     });
   }
 
-  async function applyImage(norm, img, { crossfade = false } = {}) {
+  async function applyImage(norm, img, { crossfade = false, shownAt = 0, motionOriginAt = 0 } = {}) {
     const html = document.documentElement;
     if (!html) return;
     if (!norm.enabled || !img) {
@@ -154,8 +233,12 @@
       return;
     }
 
+    const now = Date.now();
+    const effShownAt = Number.isFinite(shownAt) && shownAt > 0 ? shownAt : now;
+    const effMotionOriginAt = Number.isFinite(motionOriginAt) && motionOriginAt > 0 ? motionOriginAt : effShownAt;
+
     if (!document.body) {
-      pendingRender = { norm, img, crossfade: false };
+      pendingRender = { norm, img, crossfade: false, shownAt: effShownAt, motionOriginAt: effMotionOriginAt };
       return;
     }
 
@@ -167,9 +250,15 @@
 
     // Same image already displayed: update styling in-place with zero animation restart or twitch
     if (activeSlideEl && activeSlideEl.isConnected && activeImage && activeImage.id === img.id) {
+      const wasMotion = html.getAttribute('data-bb-bg-motion') === '1';
       applyRootMeta(html, norm, img.id);
       applySlideStyles(activeSlideEl, vars, isDark);
       activeImage = img;
+      if (!wasMotion && norm.motionEffect) {
+        activeMotionOriginAt = now;
+        activeSlideEl.style.removeProperty('animation-delay');
+        writePlaybackState(img.id, activeShownAt || now, activeMotionOriginAt);
+      }
       return;
     }
 
@@ -184,6 +273,9 @@
     nextSlide.className = 'bb-bg-slide';
     nextSlide.dataset.bgId = img.id;
     applySlideStyles(nextSlide, vars, isDark);
+    if (norm.motionEffect) {
+      applyMotionPhase(nextSlide, effMotionOriginAt, Date.now());
+    }
 
     const prevSlide = activeSlideEl;
     applyRootMeta(html, norm, img.id);
@@ -197,12 +289,16 @@
       nextSlide.style.removeProperty('transition');
       activeSlideEl = nextSlide;
       activeImage = img;
+      activeShownAt = effShownAt;
+      activeMotionOriginAt = effMotionOriginAt;
     } else {
       const durationMs = norm.rotateIntervalSec <= 3 ? 350 : 600;
       nextSlide.style.transitionDuration = `${durationMs}ms`;
       stage.appendChild(nextSlide);
       activeSlideEl = nextSlide;
       activeImage = img;
+      activeShownAt = effShownAt;
+      activeMotionOriginAt = effMotionOriginAt;
 
       let cleaned = false;
       const cleanupPrev = () => {
@@ -241,9 +337,7 @@
       });
     }
 
-    try {
-      sessionStorage.setItem(CORE.LAST_PICK_SESSION_KEY, img.id);
-    } catch (_) {}
+    writePlaybackState(img.id, effShownAt, effMotionOriginAt);
   }
 
   // Mount deferred render as soon as <body> is parsed at document_start -> DOMContentLoaded
@@ -254,7 +348,11 @@
       if (pendingRender) {
         const job = pendingRender;
         pendingRender = null;
-        void applyImage(job.norm, job.img, { crossfade: false });
+        void applyImage(job.norm, job.img, {
+          crossfade: false,
+          shownAt: job.shownAt,
+          motionOriginAt: job.motionOriginAt
+        });
       }
     });
     bodyObserver.observe(document.documentElement, { childList: true });
@@ -275,28 +373,66 @@
     });
   }
 
-  function resolveInitialImage(norm, gallery) {
+  function resolveInitialPlayback(norm, gallery) {
     if (!gallery.length) return null;
+    const now = Date.now();
+    const saved = readPlaybackState();
+
     if (norm.rotateMode === 'per-load') {
-      let lastId = '';
-      try { lastId = sessionStorage.getItem(CORE.LAST_PICK_SESSION_KEY) || ''; } catch (_) {}
-      return CORE.pickRandomImage(gallery, lastId);
+      let lastId = saved?.imageId || '';
+      if (!lastId) {
+        try { lastId = sessionStorage.getItem(CORE.LAST_PICK_SESSION_KEY) || ''; } catch (_) {}
+      }
+      const img = CORE.pickRandomImage(gallery, lastId);
+      return img ? { img, shownAt: now, motionOriginAt: now } : null;
     }
+
+    if (norm.rotateMode === 'fixed') {
+      const img = (norm.activeImageId && gallery.find((item) => item.id === norm.activeImageId)) || gallery[0];
+      if (!img) return null;
+      if (saved && saved.imageId === img.id) {
+        return { img, shownAt: saved.shownAt, motionOriginAt: saved.motionOriginAt };
+      }
+      return { img, shownAt: now, motionOriginAt: now };
+    }
+
+    // Interval rotation mode: preserve current image, remaining countdown, and Ken Burns zoom phase across navigations
+    const intervalMs = Math.max(1, norm.rotateIntervalSec) * 1000;
+    if (saved) {
+      const savedImg = gallery.find((item) => item.id === saved.imageId);
+      if (savedImg) {
+        const elapsed = now - saved.shownAt;
+        if (elapsed >= 0 && elapsed < intervalMs) {
+          return {
+            img: savedImg,
+            shownAt: saved.shownAt,
+            motionOriginAt: saved.motionOriginAt
+          };
+        }
+        // Interval already elapsed while navigating/away -> advance cleanly to next wallpaper
+        const nextImg = CORE.pickNextImage(gallery, savedImg.id, norm.rotateShuffle);
+        if (nextImg) {
+          return { img: nextImg, shownAt: now, motionOriginAt: now };
+        }
+      }
+    }
+
     if (norm.activeImageId) {
       const found = gallery.find((item) => item.id === norm.activeImageId);
-      if (found) return found;
+      if (found) return { img: found, shownAt: now, motionOriginAt: now };
     }
-    if (norm.rotateMode === 'interval' && norm.rotateShuffle) {
+    if (norm.rotateShuffle) {
       let lastId = '';
       try { lastId = sessionStorage.getItem(CORE.LAST_PICK_SESSION_KEY) || ''; } catch (_) {}
-      return CORE.pickRandomImage(gallery, lastId);
+      const img = CORE.pickRandomImage(gallery, lastId);
+      return img ? { img, shownAt: now, motionOriginAt: now } : null;
     }
-    return gallery[0];
+    return { img: gallery[0], shownAt: now, motionOriginAt: now };
   }
 
   function stopRotationTimer() {
     if (rotateTimer) {
-      clearInterval(rotateTimer);
+      clearTimeout(rotateTimer);
       rotateTimer = null;
     }
   }
@@ -307,15 +443,36 @@
     if (currentSettings.rotateMode !== 'interval') return;
     if (currentGallery.length < 2) return;
 
-    const ms = Math.max(1, currentSettings.rotateIntervalSec) * 1000;
-    rotateTimer = setInterval(() => {
-      if (document.hidden || !currentSettings.enabled || currentGallery.length < 2) return;
+    const intervalMs = Math.max(1, currentSettings.rotateIntervalSec) * 1000;
+    const elapsed = activeShownAt > 0 ? Math.max(0, Date.now() - activeShownAt) : 0;
+    const delayMs = Math.max(120, intervalMs - elapsed);
+
+    rotateTimer = setTimeout(() => {
+      rotateTimer = null;
+      if (!currentSettings.enabled || currentSettings.rotateMode !== 'interval' || currentGallery.length < 2) {
+        return;
+      }
+      if (document.hidden) return;
       const nextImg = CORE.pickNextImage(currentGallery, activeImage?.id || '', currentSettings.rotateShuffle);
       if (nextImg) {
-        void applyImage(currentSettings, nextImg, { crossfade: true });
+        const now = Date.now();
+        activeShownAt = now;
+        activeMotionOriginAt = now;
+        void applyImage(currentSettings, nextImg, {
+          crossfade: true,
+          shownAt: now,
+          motionOriginAt: now
+        });
       }
-    }, ms);
+      syncRotationTimer();
+    }, delayMs);
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !rotateTimer) {
+      syncRotationTimer();
+    }
+  });
 
   function writeLocalCache(settings) {
     try {
@@ -330,23 +487,50 @@
       return;
     }
 
-    let target = null;
+    const now = Date.now();
+    let plan = null;
     if (isInitial) {
-      target = resolveInitialImage(currentSettings, currentGallery);
+      plan = resolveInitialPlayback(currentSettings, currentGallery);
     } else if (currentSettings.rotateMode === 'fixed') {
-      target = currentGallery.find((i) => i.id === currentSettings.activeImageId) || currentGallery[0];
+      const target = currentGallery.find((i) => i.id === currentSettings.activeImageId) || currentGallery[0];
+      const keepTiming = Boolean(activeImage && target && activeImage.id === target.id);
+      plan = target
+        ? {
+            img: target,
+            shownAt: keepTiming ? activeShownAt : now,
+            motionOriginAt: keepTiming ? activeMotionOriginAt : now
+          }
+        : null;
     } else if (activeImage && currentGallery.some((i) => i.id === activeImage.id)) {
-      if (currentSettings.activeImageId && currentSettings.activeImageId !== activeImage.id) {
+      if (currentSettings.activeImageId && currentSettings.activeImageId !== activeImage.id && crossfade) {
         const chosen = currentGallery.find((i) => i.id === currentSettings.activeImageId);
-        target = chosen || activeImage;
+        plan = chosen
+          ? { img: chosen, shownAt: now, motionOriginAt: now }
+          : { img: activeImage, shownAt: activeShownAt || now, motionOriginAt: activeMotionOriginAt || now };
       } else {
-        target = currentGallery.find((i) => i.id === activeImage.id) || currentGallery[0];
+        const existing = currentGallery.find((i) => i.id === activeImage.id) || currentGallery[0];
+        plan = existing
+          ? { img: existing, shownAt: activeShownAt || now, motionOriginAt: activeMotionOriginAt || now }
+          : null;
       }
     } else {
-      target = resolveInitialImage(currentSettings, currentGallery);
+      plan = resolveInitialPlayback(currentSettings, currentGallery);
     }
 
-    void applyImage(currentSettings, target, { crossfade });
+    if (!plan?.img) {
+      stopRotationTimer();
+      clearFromDocument();
+      return;
+    }
+
+    // Seed activeShownAt immediately (even if document.body isn't parsed yet) so syncRotationTimer computes exact remaining delay
+    activeShownAt = plan.shownAt;
+    activeMotionOriginAt = plan.motionOriginAt;
+    void applyImage(currentSettings, plan.img, {
+      crossfade,
+      shownAt: plan.shownAt,
+      motionOriginAt: plan.motionOriginAt
+    });
     syncRotationTimer();
   }
 

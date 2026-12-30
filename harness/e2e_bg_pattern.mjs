@@ -335,6 +335,55 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   assert(!liveXfade.prematureDrop, 'Previous slide was never removed before incoming slide reached full opacity 1', liveXfade);
   assert(Math.abs(liveXfade.stageOpacity - 0.7) < 0.02, '#bb-bg-stage applies 70% bgOpacity uniformly to avoid double-opacity pop', liveXfade);
 
+  // 3c. Verify cross-page continuity in interval mode (30s): B.php -> C.php must keep the SAME wallpaper
+  //     AND continue Ken Burns zoom phase (negative animation-delay, scale does NOT snap back to 1.0)
+  await cdp.send('Page.navigate', { url: popupUrl });
+  await sleep(300);
+  await evalJs(`(async () => {
+    const res = await new Promise((r) => chrome.storage.sync.get('bb_bg_pattern_settings', r));
+    await new Promise((r) => chrome.storage.sync.set({
+      bb_bg_pattern_settings: {
+        ...res.bb_bg_pattern_settings,
+        rotateMode: 'interval',
+        rotateIntervalSec: 30,
+        motionEffect: true,
+        bgOpacity: 100
+      }
+    }, r));
+  })()`);
+  await sleep(150);
+
+  await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/B.php?bsn=60030' });
+  await sleep(2200);
+  const beforeNav = await evalJs(`(() => {
+    const slide = document.querySelector('#bb-bg-stage .bb-bg-slide');
+    const t = slide ? getComputedStyle(slide).transform : '';
+    const m = t.match(/matrix\\(([^,]+)/);
+    return {
+      bgId: document.documentElement.getAttribute('data-bb-bg-id'),
+      scale: m ? parseFloat(m[1]) : 1,
+      animDelay: slide ? parseFloat(getComputedStyle(slide).animationDelay) : 0
+    };
+  })()`);
+  assert(beforeNav.bgId && beforeNav.scale > 1.015, 'B.php wallpaper zoomed visibly before cross-page navigation', beforeNav);
+
+  // Navigate directly from B.php -> C.php within the 30s interval
+  await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/C.php?bsn=60030&snA=659138' });
+  await sleep(900);
+  const afterNav = await evalJs(`(() => {
+    const slide = document.querySelector('#bb-bg-stage .bb-bg-slide');
+    const t = slide ? getComputedStyle(slide).transform : '';
+    const m = t.match(/matrix\\(([^,]+)/);
+    return {
+      bgId: document.documentElement.getAttribute('data-bb-bg-id'),
+      scale: m ? parseFloat(m[1]) : 1,
+      animDelay: slide ? parseFloat(getComputedStyle(slide).animationDelay) : 0
+    };
+  })()`);
+  assert(afterNav.bgId === beforeNav.bgId, 'Cross-page navigation B.php -> C.php preserves active carousel image', { beforeNav, afterNav });
+  assert(afterNav.animDelay <= -2.0, 'Cross-page navigation applies negative animation-delay to preserve Ken Burns phase', { beforeNav, afterNav });
+  assert(afterNav.scale >= beforeNav.scale, 'Ken Burns scale continues seamlessly instead of resetting back to 1.0', { beforeNav, afterNav });
+
   // Restore per-load mode for the B.php -> C.php non-repeat check
   await cdp.send('Page.navigate', { url: popupUrl });
   await sleep(300);
@@ -346,7 +395,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
   })()`);
   await sleep(150);
 
-  // 4. Navigate to C.php — in per-load mode, picked image ID must differ from liveXfade.changedId
+  // 4. Navigate to C.php — in per-load mode, picked image ID must differ from afterNav.bgId
   await cdp.send('Page.navigate', { url: 'https://forum.gamer.com.tw/C.php?bsn=60030&snA=659138' });
   await sleep(1800);
 
@@ -363,7 +412,7 @@ export default async function run({ cdp, evalJs, realClick, screenshot, sleep, e
     };
   })()`);
   assert(cCheck.active === '1' && cCheck.glass === '1', 'C.php activates wallpaper and glass mode', cCheck);
-  assert(cCheck.bgId && cCheck.bgId !== liveXfade.changedId, 'per-load rotation avoids repeating the previous wallpaper', { prev: liveXfade.changedId, next: cCheck.bgId });
+  assert(cCheck.bgId && cCheck.bgId !== afterNav.bgId, 'per-load rotation avoids repeating the previous wallpaper', { prev: afterNav.bgId, next: cCheck.bgId });
   assert(cCheck.postBg?.startsWith('rgba(') && cCheck.modalBg === 'rgb(255, 255, 255)', 'C.php post card translucent & modal opaque', cCheck);
 
   await screenshot('harness/.artifacts/verify_bg_cpage_light.png');

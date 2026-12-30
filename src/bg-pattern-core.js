@@ -6,6 +6,10 @@
   const GALLERY_KEY = 'bb_bg_pattern_gallery_v1';     // Multi-image gallery array
   const LOCAL_CACHE_KEY = 'bb_bg_pattern_cache_v1';
   const LAST_PICK_SESSION_KEY = 'bb_bg_last_pick_id_v1';
+  const PLAYBACK_STATE_KEY = 'bb_bg_playback_state_v1';
+  const PLAYBACK_HINT_KEY = 'bb_bg_playback_hint_v1';
+  const KEN_BURNS_CYCLE_MS = 28000;
+  const PLAYBACK_HINT_TTL_MS = 10 * 60 * 1000;
 
   const MAX_IMAGES = 8;
   const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;  // Accept up to 10 MB source files
@@ -366,6 +370,10 @@
     GALLERY_KEY,
     LOCAL_CACHE_KEY,
     LAST_PICK_SESSION_KEY,
+    PLAYBACK_STATE_KEY,
+    PLAYBACK_HINT_KEY,
+    KEN_BURNS_CYCLE_MS,
+    PLAYBACK_HINT_TTL_MS,
     MAX_IMAGES,
     MAX_UPLOAD_BYTES,
     MAX_ITEM_BYTES,
