@@ -2593,8 +2593,12 @@
         return;
       }
       if (areaName !== 'local') return;
-      if (CORE?.HISTORY_KEY && changes[CORE.HISTORY_KEY] && isOpen && activeTab === 'cache') {
-        void refreshCacheImages();
+      if (CORE?.HISTORY_KEY && changes[CORE.HISTORY_KEY] && changes[CORE.HISTORY_KEY].newValue !== undefined) {
+        if (isOpen && activeTab === 'cache') {
+          void refreshCacheImages();
+        } else {
+          void historyStore?.load?.().catch(() => {});
+        }
       }
       if (changes[TEMPLATES_KEY] && changes[TEMPLATES_KEY].newValue !== undefined && templatesLoaded) {
         templatesList = sanitizeTemplates(changes[TEMPLATES_KEY].newValue);
@@ -2646,6 +2650,7 @@
     observeModalClosures();
     observeDynamicDom();
     void loadStickerLocalData();
+    void historyStore?.load?.().catch(() => {});
   }
 
   if (document.readyState === 'loading') {

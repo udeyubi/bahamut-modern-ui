@@ -9,6 +9,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : self, () => {
   const SETTINGS_KEY = 'bb_image_uploader_settings';
   const HISTORY_KEY = 'bb_upload_history_v1';
+  const HISTORY_META_KEY = 'bb_upload_history_meta_v1';
+  const HISTORY_MIRROR_KEY = 'bb_upload_history_mirror_v1';
   const HISTORY_LIMIT = 1000;
   const HISTORY_PAGE_SIZE = 60;
   const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
@@ -218,8 +220,27 @@
     });
   }
 
-  function createHistoryStore(storageArea) {
+  function resolveDefaultMirrorStorage() {
+    try {
+      if (
+        typeof location === 'object' &&
+        location &&
+        /(?:^|\.)gamer\.com\.tw$/i.test(location.hostname || '') &&
+        typeof localStorage === 'object' &&
+        localStorage
+      ) {
+        return localStorage;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function createHistoryStore(storageArea, options = {}) {
     const getArea = () => storageArea || (typeof chrome !== 'undefined' ? chrome.storage?.local : null);
+    const getMirror = () =>
+      Object.prototype.hasOwnProperty.call(options, 'mirrorStorage')
+        ? options.mirrorStorage
+        : resolveDefaultMirrorStorage();
     let writeChain = Promise.resolve();
 
     function enqueueWrite(task) {
@@ -228,11 +249,95 @@
       return next;
     }
 
+    function readMirror() {
+      const mirror = getMirror();
+      if (!mirror || typeof mirror.getItem !== 'function') return null;
+      try {
+        const raw = mirror.getItem(HISTORY_MIRROR_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        const updatedAt = Number(parsed.updatedAt) || 0;
+        return { updatedAt, data: parsed.data };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function writeMirror(list, updatedAt) {
+      const mirror = getMirror();
+      if (!mirror || typeof mirror.setItem !== 'function') return false;
+      try {
+        mirror.setItem(HISTORY_MIRROR_KEY, JSON.stringify({ updatedAt, data: list }));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function readAndReconcile(area) {
+      let raw = null;
+      let areaUnavailable = !area;
+      if (area) {
+        try {
+          raw = await storageGet(area, [HISTORY_KEY, HISTORY_META_KEY]);
+        } catch (_) {
+          areaUnavailable = true;
+        }
+      }
+
+      const hasPrimary =
+        !areaUnavailable &&
+        raw &&
+        Object.prototype.hasOwnProperty.call(raw, HISTORY_KEY) &&
+        raw[HISTORY_KEY] !== undefined;
+      const primaryUpdatedAt = Number(raw?.[HISTORY_META_KEY]?.updatedAt) || 0;
+      const mirror = readMirror();
+
+      // 1. Extension storage wiped / reinstalled -> auto-recover from forum localStorage mirror
+      if (!hasPrimary && mirror) {
+        const recovered = sanitizeHistoryList(mirror.data);
+        const ts = mirror.updatedAt || Date.now();
+        if (!areaUnavailable && area) {
+          void storageSet(area, { [HISTORY_KEY]: recovered, [HISTORY_META_KEY]: { updatedAt: ts } }).catch(() => {});
+        }
+        return recovered;
+      }
+
+      // 2. Old un-refreshed tab saved to mirror after extension reload -> recover newer mirror
+      if (hasPrimary && mirror && mirror.updatedAt > primaryUpdatedAt) {
+        const recovered = sanitizeHistoryList(mirror.data);
+        void storageSet(area, { [HISTORY_KEY]: recovered, [HISTORY_META_KEY]: { updatedAt: mirror.updatedAt } }).catch(() => {});
+        return recovered;
+      }
+
+      // 3. Normal path: chrome.storage.local is authoritative; keep localStorage mirror synced
+      if (hasPrimary) {
+        const list = sanitizeHistoryList(raw[HISTORY_KEY]);
+        if (!mirror || primaryUpdatedAt > mirror.updatedAt) {
+          writeMirror(list, primaryUpdatedAt || Date.now());
+        }
+        return list;
+      }
+
+      return [];
+    }
+
+    async function persist(area, list) {
+      const updatedAt = Date.now();
+      const mirrored = writeMirror(list, updatedAt);
+      try {
+        await storageSet(area, { [HISTORY_KEY]: list, [HISTORY_META_KEY]: { updatedAt } });
+      } catch (err) {
+        if (!mirrored) throw err;
+      }
+      return list;
+    }
+
     async function load() {
       const area = getArea();
-      if (!area) return [];
-      const res = await storageGet(area, { [HISTORY_KEY]: [] });
-      return sanitizeHistoryList(res?.[HISTORY_KEY]);
+      if (!area && !getMirror()) return [];
+      return readAndReconcile(area);
     }
 
     function add(entry) {
@@ -240,28 +345,25 @@
       if (!clean) return Promise.reject(new Error('無效的圖片網址'));
       return enqueueWrite(async () => {
         const area = getArea();
-        const res = await storageGet(area, { [HISTORY_KEY]: [] });
-        const next = addHistoryEntry(res?.[HISTORY_KEY], clean);
-        await storageSet(area, { [HISTORY_KEY]: next });
-        return next;
+        const current = await readAndReconcile(area);
+        const next = addHistoryEntry(current, clean);
+        return persist(area, next);
       });
     }
 
     function remove(url) {
       return enqueueWrite(async () => {
         const area = getArea();
-        const res = await storageGet(area, { [HISTORY_KEY]: [] });
-        const next = removeHistoryEntry(res?.[HISTORY_KEY], url);
-        await storageSet(area, { [HISTORY_KEY]: next });
-        return next;
+        const current = await readAndReconcile(area);
+        const next = removeHistoryEntry(current, url);
+        return persist(area, next);
       });
     }
 
     function clear() {
       return enqueueWrite(async () => {
         const area = getArea();
-        await storageSet(area, { [HISTORY_KEY]: [] });
-        return [];
+        return persist(area, []);
       });
     }
 
@@ -332,6 +434,8 @@
     SETTINGS_KEY,
     DEFAULT_SETTINGS,
     HISTORY_KEY,
+    HISTORY_META_KEY,
+    HISTORY_MIRROR_KEY,
     HISTORY_LIMIT,
     HISTORY_PAGE_SIZE,
     ACCEPTED_TYPES,

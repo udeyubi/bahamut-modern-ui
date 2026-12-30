@@ -131,10 +131,11 @@ await test('sanitizeHistoryList filters unsafe URLs, deduplicates, and enforces 
 await test('createHistoryStore serializes concurrent writes without losing entries', async () => {
   const backing = {};
   const fakeStorage = {
-    get(defaults, cb) {
+    get(keys, cb) {
       setTimeout(() => {
-        const out = { ...defaults };
-        for (const k of Object.keys(defaults)) {
+        const out = Array.isArray(keys) ? {} : { ...keys };
+        const keyList = Array.isArray(keys) ? keys : Object.keys(keys);
+        for (const k of keyList) {
           if (Object.prototype.hasOwnProperty.call(backing, k)) {
             out[k] = structuredClone(backing[k]);
           }
@@ -179,6 +180,71 @@ await test('createHistoryStore serializes concurrent writes without losing entri
 
   await store.clear();
   assert.deepEqual(await store.load(), []);
+});
+
+await test('createHistoryStore mirrors to localStorage and recovers after storage wipe without zombie resurrection', async () => {
+  let backing = {};
+  const mirrorMap = new Map();
+  const fakeMirror = {
+    getItem: (k) => (mirrorMap.has(k) ? mirrorMap.get(k) : null),
+    setItem: (k, v) => { mirrorMap.set(k, String(v)); }
+  };
+  let failWrites = false;
+  const fakeStorage = {
+    get(keys, cb) {
+      const out = Array.isArray(keys) ? {} : { ...keys };
+      const keyList = Array.isArray(keys) ? keys : Object.keys(keys);
+      for (const k of keyList) {
+        if (Object.prototype.hasOwnProperty.call(backing, k)) {
+          out[k] = structuredClone(backing[k]);
+        }
+      }
+      cb(out);
+    },
+    set(payload, cb) {
+      if (failWrites) throw new Error('Extension context invalidated.');
+      for (const [k, v] of Object.entries(payload)) {
+        backing[k] = structuredClone(v);
+      }
+      cb();
+    }
+  };
+
+  const store = core.createHistoryStore(fakeStorage, { mirrorStorage: fakeMirror });
+  await store.add({ url: 'https://truth.bahamut.com.tw/a.png', time: 10, size: 100 });
+  await store.add({ url: 'https://truth.bahamut.com.tw/b.png', time: 20, size: 200 });
+  assert.equal(mirrorMap.has(core.HISTORY_MIRROR_KEY), true);
+
+  // 1. Simulate extension reinstall (chrome.storage.local completely wiped)
+  backing = {};
+  const recovered = await store.load();
+  assert.deepEqual(
+    recovered.map((x) => x.url),
+    ['https://truth.bahamut.com.tw/b.png', 'https://truth.bahamut.com.tw/a.png']
+  );
+  assert.equal(backing[core.HISTORY_KEY].length, 2, 'Recovered list backfilled into chrome.storage.local');
+
+  // 2. Simulate un-refreshed tab write after extension reload (chrome.storage.local throws)
+  failWrites = true;
+  await new Promise((r) => setTimeout(r, 5));
+  await store.add({ url: 'https://truth.bahamut.com.tw/c.png', time: 30, size: 300 });
+  failWrites = false;
+  const recoveredNewer = await store.load();
+  assert.deepEqual(
+    recoveredNewer.map((x) => x.url),
+    [
+      'https://truth.bahamut.com.tw/c.png',
+      'https://truth.bahamut.com.tw/b.png',
+      'https://truth.bahamut.com.tw/a.png'
+    ]
+  );
+
+  // 3. Simulate popup intentional clear (mirrorStorage: null) -> forum tab must honor clear (no resurrection)
+  await new Promise((r) => setTimeout(r, 5));
+  const popupStore = core.createHistoryStore(fakeStorage, { mirrorStorage: null });
+  await popupStore.clear();
+  const afterPopupClear = await store.load();
+  assert.deepEqual(afterPopupClear, []);
 });
 
 await test('uploadToBaha validates returned URL, uses bsn endpoints, and reports login errors', async () => {
