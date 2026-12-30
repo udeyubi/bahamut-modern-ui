@@ -181,11 +181,17 @@ export default async function run({ cdp, evalJs, realClick, realKey, screenshot,
     return {
       isOpen: bd?.classList.contains('bb-open'),
       opacity: cs ? parseFloat(cs.opacity) : 0,
+      zIndex: cs ? parseInt(cs.zIndex, 10) : NaN,
       title,
       itemCount: items.length
     };
   })()`);
   assert(dialogOpen.isOpen && dialogOpen.opacity > 0.9 && dialogOpen.title === '板務人員 (9)' && dialogOpen.itemCount === 9, 'Clicking +3 opens full moderator dialog with all 9 moderators', dialogOpen);
+  assert(
+    Number.isFinite(dialogOpen.zIndex) && dialogOpen.zIndex > 100 && dialogOpen.zIndex < 9999,
+    'Moderator dialog backdrop z-index is > 100 and < 9999 so Bahamut GamerCard tippies render above it',
+    dialogOpen
+  );
 
   await screenshot('harness/.artifacts/verify_mod_bar_dialog.png');
 

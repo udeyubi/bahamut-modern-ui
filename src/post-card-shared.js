@@ -833,7 +833,7 @@
       }
     });
 
-    attachModalWheelLock(backdrop, () => [bodyEl]);
+    attachModalWheelLock(backdrop);
 
     modDialogController = { open, close };
     return modDialogController;
