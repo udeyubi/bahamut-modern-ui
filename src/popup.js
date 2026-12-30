@@ -4,6 +4,7 @@ const BLK_CORE = globalThis.BahaBlacklistCore;
 const IMG_CORE = globalThis.BahaImageUploaderCore;
 const BG_CORE = globalThis.BahaBgPatternCore;
 const AMBIENT_CORE = globalThis.BahaAmbientEffectCore;
+const AMBIENT_RENDERER_FACTORY = globalThis.BahaAmbientRendererFactory;
 
 const KEYS = {
   enabled: 'bb_enabled',
@@ -135,6 +136,9 @@ const ambientEffectSection = document.getElementById('ambientEffectSection');
 const ambientCurrentLabel = document.getElementById('ambientCurrentLabel');
 const ambientEnabledToggle = document.getElementById('ambientEnabledToggle');
 const ambientSubSettings = document.getElementById('ambientSubSettings');
+const ambientPreviewStage = document.getElementById('ambientPreviewStage');
+const ambientPreviewCanvas = document.getElementById('ambientPreviewCanvas');
+const ambientPreviewTag = document.getElementById('ambientPreviewTag');
 const ambientEffectGrid = document.getElementById('ambientEffectGrid');
 const ambientLayerSelect = document.getElementById('ambientLayerSelect');
 const ambientDensityInput = document.getElementById('ambientDensityInput');
@@ -233,6 +237,11 @@ let bgStatusTimer = null;
 let ambientSettings = AMBIENT_CORE
   ? { ...AMBIENT_CORE.DEFAULT_SETTINGS }
   : { enabled: false, effect: 'snow', layer: 'front', density: 60, speed: 100, opacity: 75 };
+let ambientPreviewRenderer = null;
+let ambientPreviewCtx = null;
+let ambientPreviewRaf = 0;
+let ambientPreviewLastMs = 0;
+let ambientPreviewSimT = 12;
 let soundSettings = { ...SOUND_DEFAULT_SETTINGS };
 let customSoundSnapshot = null;
 let soundStatusTimer = null;
@@ -259,6 +268,7 @@ function activateTab(tabId, { focus = false, persist = true } = {}) {
   for (const panel of tabPanels) {
     panel.hidden = panel.dataset.panel !== nextId;
   }
+  syncAmbientPreviewPlayback?.();
   if (persist) {
     try {
       localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, nextId);
@@ -300,7 +310,100 @@ function syncSubSettingsDisabled(enabled) {
   assetDrawerSection?.classList.toggle('is-disabled', !enabled);
 }
 
-// ---------- Ambient Overlay Effect Settings ----------
+// ---------- Ambient Overlay Effect Settings & Live Mini Preview ----------
+function isPopupDarkMode() {
+  try {
+    return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches !== false;
+  } catch (_) {
+    return true;
+  }
+}
+
+function stopAmbientPreview() {
+  if (ambientPreviewRaf) {
+    cancelAnimationFrame(ambientPreviewRaf);
+    ambientPreviewRaf = 0;
+  }
+  ambientPreviewLastMs = 0;
+}
+
+function configureAmbientPreview() {
+  if (!AMBIENT_CORE || !AMBIENT_RENDERER_FACTORY || !ambientPreviewCanvas || !ambientPreviewStage) return false;
+  const rect = ambientPreviewStage.getBoundingClientRect();
+  const w = Math.max(180, Math.round(rect.width || 292));
+  const h = Math.max(60, Math.round(rect.height || 76));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const bw = Math.round(w * dpr);
+  const bh = Math.round(h * dpr);
+
+  if (ambientPreviewCanvas.width !== bw || ambientPreviewCanvas.height !== bh) {
+    ambientPreviewCanvas.width = bw;
+    ambientPreviewCanvas.height = bh;
+  }
+  if (!ambientPreviewCtx) {
+    ambientPreviewCtx = ambientPreviewCanvas.getContext('2d', { alpha: true });
+  }
+  if (!ambientPreviewCtx) return false;
+  ambientPreviewCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if (!ambientPreviewRenderer) {
+    ambientPreviewRenderer = AMBIENT_RENDERER_FACTORY(
+      (sw, sh) => {
+        const c = document.createElement('canvas');
+        c.width = sw;
+        c.height = sh;
+        return c;
+      },
+      { miniPreview: true }
+    );
+  }
+
+  const meta = AMBIENT_CORE.getEffectMeta(ambientSettings.effect);
+  ambientPreviewStage.style.background = meta.backdropDark;
+  if (ambientPreviewTag) {
+    ambientPreviewTag.textContent = `${meta.label} · 即時預覽`;
+  }
+
+  ambientPreviewRenderer.configure({
+    viewW: w,
+    viewH: h,
+    isDark: true,
+    seed: 20261230,
+    effect: ambientSettings.effect,
+    density: ambientSettings.density
+  });
+  return true;
+}
+
+function tickAmbientPreview(nowMs) {
+  ambientPreviewRaf = 0;
+  if (!ambientSettings.enabled || !ambientPreviewRenderer || !ambientPreviewCtx) return;
+  const panel = document.getElementById('tabPanelPersonalize');
+  if (panel?.hidden) return;
+
+  const dt = ambientPreviewLastMs ? Math.min(0.05, Math.max(0.001, (nowMs - ambientPreviewLastMs) / 1000)) : 0.016;
+  ambientPreviewLastMs = nowMs;
+  const speedMul = ambientSettings.speed / 100;
+  ambientPreviewSimT += dt * speedMul;
+  ambientPreviewRenderer.render(ambientPreviewCtx, ambientPreviewSimT, dt, speedMul, ambientSettings.opacity);
+  ambientPreviewRaf = requestAnimationFrame(tickAmbientPreview);
+}
+
+function syncAmbientPreviewPlayback() {
+  const panel = document.getElementById('tabPanelPersonalize');
+  const visible = Boolean(ambientSettings.enabled && panel && !panel.hidden);
+  if (!visible) {
+    stopAmbientPreview();
+    return;
+  }
+  if (!configureAmbientPreview()) return;
+  if (!ambientPreviewRaf) {
+    ambientPreviewLastMs = 0;
+    ambientPreviewRenderer.render(ambientPreviewCtx, ambientPreviewSimT, 0, ambientSettings.speed / 100, ambientSettings.opacity);
+    ambientPreviewRaf = requestAnimationFrame(tickAmbientPreview);
+  }
+}
+
 function renderAmbientSettings(nextSettings) {
   if (!AMBIENT_CORE) return;
   ambientSettings = AMBIENT_CORE.normalizeSettings(nextSettings);
@@ -316,23 +419,25 @@ function renderAmbientSettings(nextSettings) {
   if (ambientOpacityVal) ambientOpacityVal.textContent = `${ambientSettings.opacity}%`;
 
   if (ambientEffectGrid) {
-    for (const chip of ambientEffectGrid.querySelectorAll('[data-ambient-effect]')) {
-      const isSelected = chip.dataset.ambientEffect === ambientSettings.effect;
-      chip.classList.toggle('is-active', isSelected);
-      chip.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+    for (const pill of ambientEffectGrid.querySelectorAll('[data-ambient-effect]')) {
+      const isSelected = pill.dataset.ambientEffect === ambientSettings.effect;
+      pill.classList.toggle('is-active', isSelected);
+      pill.setAttribute('aria-checked', isSelected ? 'true' : 'false');
     }
   }
 
   if (ambientCurrentLabel) {
     if (ambientSettings.enabled) {
       const meta = AMBIENT_CORE.getEffectMeta(ambientSettings.effect);
-      ambientCurrentLabel.textContent = `${meta.emoji} ${meta.label}`;
+      ambientCurrentLabel.textContent = meta.label;
       ambientCurrentLabel.classList.add('is-active');
     } else {
       ambientCurrentLabel.textContent = '未啟用';
       ambientCurrentLabel.classList.remove('is-active');
     }
   }
+
+  syncAmbientPreviewPlayback();
 }
 
 function saveAmbientSettings(patch) {
@@ -1662,6 +1767,8 @@ ambientLayerSelect?.addEventListener('change', () => {
 ambientDensityInput?.addEventListener('input', () => {
   const val = Math.min(100, Math.max(20, Math.round(Number(ambientDensityInput.value) || 60)));
   if (ambientDensityVal) ambientDensityVal.textContent = `${val}%`;
+  ambientSettings = { ...ambientSettings, density: val };
+  syncAmbientPreviewPlayback();
 });
 ambientDensityInput?.addEventListener('change', () => {
   saveAmbientSettings({ density: ambientDensityInput.value });
@@ -1671,6 +1778,8 @@ ambientSpeedInput?.addEventListener('input', () => {
   if (!AMBIENT_CORE) return;
   const val = Math.min(200, Math.max(50, Math.round(Number(ambientSpeedInput.value) || 100)));
   if (ambientSpeedVal) ambientSpeedVal.textContent = AMBIENT_CORE.formatSpeed(val);
+  ambientSettings = { ...ambientSettings, speed: val };
+  syncAmbientPreviewPlayback();
 });
 ambientSpeedInput?.addEventListener('change', () => {
   saveAmbientSettings({ speed: ambientSpeedInput.value });
@@ -1679,10 +1788,14 @@ ambientSpeedInput?.addEventListener('change', () => {
 ambientOpacityInput?.addEventListener('input', () => {
   const val = Math.min(100, Math.max(20, Math.round(Number(ambientOpacityInput.value) || 75)));
   if (ambientOpacityVal) ambientOpacityVal.textContent = `${val}%`;
+  ambientSettings = { ...ambientSettings, opacity: val };
+  syncAmbientPreviewPlayback();
 });
 ambientOpacityInput?.addEventListener('change', () => {
   saveAmbientSettings({ opacity: ambientOpacityInput.value });
 });
+
+window.addEventListener('unload', stopAmbientPreview);
 
 bgCustomFitSelect?.addEventListener('change', () => {
   saveBgSettings({ fitMode: bgCustomFitSelect.value });

@@ -53,7 +53,7 @@ const CONTENT_SCRIPTS = [
       'https://forum.gamer.com.tw/C.php*',
       'https://forum.gamer.com.tw/Co.php*'
     ],
-    js: ['src/ambient-effect-core.js', 'src/ambient-effect.js'],
+    js: ['src/ambient-effect-core.js', 'src/ambient-effect-renderer.js', 'src/ambient-effect.js'],
     runAt: 'document_start'
   },
   {
