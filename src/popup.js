@@ -811,11 +811,120 @@ function showSoundStatus(message, { isError = false, duration = 3200 } = {}) {
   }
 }
 
+function syncNumberStepper(input) {
+  if (!input) return;
+  const stepper = input.closest('.bb-stepper');
+  if (!stepper) return;
+  const min = Number(input.min);
+  const max = Number(input.max);
+  const val = Number(input.value);
+  const decBtn = stepper.querySelector('.bb-stepper-btn[data-step="-1"]');
+  const incBtn = stepper.querySelector('.bb-stepper-btn[data-step="1"]');
+  if (decBtn && Number.isFinite(min)) {
+    decBtn.disabled = Number.isFinite(val) && val <= min;
+  }
+  if (incBtn && Number.isFinite(max)) {
+    incBtn.disabled = Number.isFinite(val) && val >= max;
+  }
+}
+
+function bindNumberStepper(input, onCommit) {
+  if (!input) return;
+  const stepper = input.closest('.bb-stepper');
+  if (!stepper) return;
+
+  const min = Number.isFinite(Number(input.min)) ? Number(input.min) : -Infinity;
+  const max = Number.isFinite(Number(input.max)) ? Number(input.max) : Infinity;
+  const step = Number.isFinite(Number(input.step)) && Number(input.step) > 0 ? Number(input.step) : 1;
+
+  const stepValue = (dir) => {
+    const raw = Number(input.value);
+    const base = Number.isFinite(raw) ? raw : (Number.isFinite(min) ? min : 0);
+    const next = Math.min(max, Math.max(min, Math.round(base + dir * step)));
+    if (String(next) !== input.value) {
+      input.value = String(next);
+    }
+    syncNumberStepper(input);
+    return next;
+  };
+
+  stepper.querySelectorAll('.bb-stepper-btn').forEach((btn) => {
+    const dir = Number(btn.dataset.step) < 0 ? -1 : 1;
+    let holdDelayTimer = null;
+    let holdRepeatTimer = null;
+    let activeHold = false;
+    let suppressNextClick = false;
+
+    const finishHold = () => {
+      if (holdDelayTimer) {
+        clearTimeout(holdDelayTimer);
+        holdDelayTimer = null;
+      }
+      if (holdRepeatTimer) {
+        clearInterval(holdRepeatTimer);
+        holdRepeatTimer = null;
+      }
+      if (activeHold) {
+        activeHold = false;
+        onCommit();
+      }
+    };
+
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || btn.disabled) return;
+      e.preventDefault();
+      activeHold = true;
+      suppressNextClick = true;
+      stepValue(dir);
+      holdDelayTimer = setTimeout(() => {
+        holdDelayTimer = null;
+        holdRepeatTimer = setInterval(() => {
+          if (btn.disabled) {
+            finishHold();
+            return;
+          }
+          stepValue(dir);
+        }, 65);
+      }, 360);
+    });
+
+    btn.addEventListener('pointerup', finishHold);
+    btn.addEventListener('pointercancel', finishHold);
+    btn.addEventListener('pointerleave', finishHold);
+    btn.addEventListener('blur', finishHold);
+
+    btn.addEventListener('click', (e) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        e.preventDefault();
+        return;
+      }
+      if (btn.disabled) return;
+      stepValue(dir);
+      onCommit();
+    });
+  });
+
+  input.addEventListener('input', () => syncNumberStepper(input));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      onCommit();
+      input.blur();
+    }
+  });
+
+  syncNumberStepper(input);
+}
+
 function renderSoundSettings(nextSettings) {
   soundSettings = normalizeSoundSettings(nextSettings);
   if (noticeSoundEnabledToggle) noticeSoundEnabledToggle.checked = soundSettings.enabled;
   if (noticeSoundSubSettings) noticeSoundSubSettings.hidden = !soundSettings.enabled;
-  if (noticeSoundThresholdInput) noticeSoundThresholdInput.value = String(soundSettings.threshold);
+  if (noticeSoundThresholdInput) {
+    noticeSoundThresholdInput.value = String(soundSettings.threshold);
+    syncNumberStepper(noticeSoundThresholdInput);
+  }
   if (noticeSoundVolumeInput) noticeSoundVolumeInput.value = String(soundSettings.volume);
   if (noticeSoundVolumeVal) noticeSoundVolumeVal.textContent = `${soundSettings.volume}%`;
 }
@@ -1095,7 +1204,10 @@ function renderAdSettings(nextSettings) {
   if (adEnabledToggle) adEnabledToggle.checked = adSettings.enabled;
   if (adStickerWheelToggle) adStickerWheelToggle.checked = adSettings.stickerWheelEnabled;
   if (adHideNativeCommentToggle) adHideNativeCommentToggle.checked = adSettings.hideNativeCommentBtns;
-  if (adRecentLimitInput) adRecentLimitInput.value = String(adSettings.recentStickerLimit);
+  if (adRecentLimitInput) {
+    adRecentLimitInput.value = String(adSettings.recentStickerLimit);
+    syncNumberStepper(adRecentLimitInput);
+  }
   if (adSubSettings) adSubSettings.hidden = !adSettings.enabled;
 }
 
@@ -1884,6 +1996,7 @@ const commitSoundThreshold = () => {
 };
 noticeSoundThresholdInput?.addEventListener('change', commitSoundThreshold);
 noticeSoundThresholdInput?.addEventListener('blur', commitSoundThreshold);
+bindNumberStepper(noticeSoundThresholdInput, commitSoundThreshold);
 
 noticeSoundVolumeInput?.addEventListener('input', () => {
   const val = Math.min(100, Math.max(0, Math.round(Number(noticeSoundVolumeInput.value) || 0)));
@@ -1941,6 +2054,7 @@ const commitRecentLimit = () => {
 };
 adRecentLimitInput?.addEventListener('change', commitRecentLimit);
 adRecentLimitInput?.addEventListener('blur', commitRecentLimit);
+bindNumberStepper(adRecentLimitInput, commitRecentLimit);
 
 openImgHistoryBtn?.addEventListener('click', async () => {
   const tab = await getActiveBahamutTab({ forumOnly: true });
