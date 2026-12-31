@@ -3,8 +3,8 @@
  * 1. Initial state: zero background notification API calls, pill hidden when no unread badge.
  * 2. Badge observer: shows pill when badge visible (>0), hides when display:none even with text.
  * 3. Geometry: pill clears .main-nav, .BH-menuE, and .baha_quicktool.
- * 4. Click-to-open: fetches navigation_notification.php?type=0, filters 5 allowed types (new===true),
- *    excludes ForumReply/MailboxNew/etc., deduplicates & merges same (bsn, sn) floor.
+ * 4. Click-to-open: fetches navigation_notification.php?type=0, supports 5 Co.php types + ForumReply (new===true),
+ *    excludes MailboxNew/UserLoginBad/new:false, deduplicates & merges same (bsn, sn) floor.
  * 5. Real Co.php fetch & split-pane render reuse (.bb-notice-dialog-card), lazy load [active-1..active+1],
  *    and DOM ID quarantine (background + inactive slots, zero duplicate IDs).
  * 6. Peek switching (click bottom peek, ArrowDown, rapid clicks, mid-transition sampling 50/150/400/1000ms),
@@ -51,7 +51,9 @@ export async function run(ctx) {
     const posts = Array.from(document.querySelectorAll('.main-container__center section.c-section[id^="post_"]'))
       .map((p) => p.id.replace(/^post_/, ''))
       .filter((sn) => /^\\d+$/.test(sn));
-    const bsn = new URL(location.href).searchParams.get('bsn');
+    const urlParams = new URL(location.href).searchParams;
+    const bsn = urlParams.get('bsn');
+    const snA = urlParams.get('snA');
     return {
       hasPill: Boolean(pill),
       pillVisible: pill ? pill.classList.contains('bb-visible') : false,
@@ -59,6 +61,7 @@ export async function run(ctx) {
       wallOpen: wall ? wall.classList.contains('bb-open') : false,
       bgApiCalls: perfEntries.length,
       bsn,
+      snA,
       postSns: posts.slice(0, 4)
     };
   })()`);
@@ -67,9 +70,10 @@ export async function run(ctx) {
   assert(!initState.pillVisible, 'Pill is hidden initially when no unread badge is shown');
   assert(initState.hasWall && !initState.wallOpen, 'Notification wall backdrop exists and is closed initially');
   assert(initState.bgApiCalls === 0, 'Zero background calls to navigation_notification.php on page load');
-  assert(initState.bsn && initState.postSns.length >= 3, `Found >=3 real floor sns on page (${initState.postSns.join(', ')})`);
+  assert(initState.bsn && initState.snA && initState.postSns.length >= 3, `Found >=3 real floor sns on page (${initState.postSns.join(', ')})`);
 
   const bsn = initState.bsn;
+  const snA = initState.snA;
   const [sn1, sn2, sn3] = initState.postSns;
 
   // -------------------------------------------------------
@@ -77,6 +81,14 @@ export async function run(ctx) {
   // -------------------------------------------------------
   const badgeTest = await evalJs(`(() => {
     const nav = document.querySelector('.main-nav');
+    let acct = nav?.querySelector('.member-popover__account');
+    if (!acct && nav) {
+      acct = document.createElement('span');
+      acct.className = 'member-popover__account bb-test-account';
+      acct.style.display = 'none';
+      nav.appendChild(acct);
+    }
+    if (acct) acct.textContent = 'bbtestuser';
     let badge = document.querySelector('.main-nav .tool__icon.icon-notice ~ .notification-badge');
     if (!badge && nav) {
       const btn = document.createElement('button');
@@ -201,14 +213,6 @@ export async function run(ctx) {
         // Excluded types (must be ignored!)
         {
           new: true,
-          url: `https://forum.gamer.com.tw/C.php?bsn=${bsn}&snA=689185`,
-          message: '在討論串中有了新的回應',
-          date: '9 分鐘前',
-          notificationKey: 'ex1',
-          switch: { onoff: true, name: 'ForumReply', id: 4 }
-        },
-        {
-          new: true,
           url: 'https://mailbox.gamer.com.tw/',
           message: '你有一封新站內信',
           date: '10 分鐘前',
@@ -249,6 +253,15 @@ export async function run(ctx) {
           date: '20 分鐘前',
           notificationKey: 'k5',
           switch: { onoff: true, name: 'ForumComment', id: 9 }
+        },
+        // Card 4: ForumReply (supported since v0.9.3 as floor carousel launcher card)
+        {
+          new: true,
+          url: `https://forum.gamer.com.tw/C.php?bsn=${bsn}&snA=${snA}`,
+          message: '在討論串中有了新的回應',
+          date: '22 分鐘前',
+          notificationKey: 'k6',
+          switch: { onoff: true, name: 'ForumReply', id: 4 }
         }
       ]
     }
@@ -259,18 +272,26 @@ export async function run(ctx) {
       list: [
         {
           new: true,
-          url: `https://forum.gamer.com.tw/C.php?bsn=${bsn}&snA=689185`,
-          message: '在討論串中有了新的回應',
+          url: 'https://mailbox.gamer.com.tw/',
+          message: '你有一封新站內信',
           date: '1 分鐘前',
           notificationKey: 'ex_only_1',
-          switch: { onoff: true, name: 'ForumReply', id: 4 }
+          switch: { onoff: true, name: 'MailboxNew', id: 5 }
+        },
+        {
+          new: true,
+          url: 'https://user.gamer.com.tw/',
+          message: '異常登入紀錄',
+          date: '2 分鐘前',
+          notificationKey: 'ex_only_2',
+          switch: { onoff: true, name: 'UserLoginBad', id: 6 }
         },
         {
           new: false,
           url: `https://forum.gamer.com.tw/Co.php?bsn=${bsn}&sn=${sn1}`,
           message: '已讀留言通知',
           date: '2 小時前',
-          notificationKey: 'ex_only_2',
+          notificationKey: 'ex_only_3',
           switch: { onoff: true, name: 'ForumComment', id: 1 }
         }
       ]
@@ -316,6 +337,8 @@ export async function run(ctx) {
       return {
         idx: Number(s.dataset.bbWallSlot),
         active: c.classList.contains('bb-wall-card--active'),
+        isReplyEntry: c.classList.contains('bb-wall-card--reply-entry'),
+        hasReplyOpenBtn: Boolean(c.querySelector('.bb-wall-reply-open-btn')),
         hasSplitLeft: Boolean(c.querySelector('.bb-notice-dialog-body .bb-x-left')),
         hasSplitRight: Boolean(c.querySelector('.bb-notice-dialog-body .bb-x-right')),
         hasSkeleton: Boolean(c.querySelector('.bb-notice-dialog-skeleton')),
@@ -348,15 +371,16 @@ export async function run(ctx) {
 
   assert(apiCallCount === 1, `Notification API called exactly once on click (got ${apiCallCount})`);
   assert(openState.wallOpen, 'Notification wall opened cleanly');
-  assert(openState.slotCount === 3, `Deduplicated & filtered into exactly 3 independent cards (got ${openState.slotCount})`);
+  assert(openState.slotCount === 4, `Deduplicated & filtered into 4 cards (3 Co.php floors + 1 ForumReply; excluding MailboxNew/UserLoginBad/new:false, got ${openState.slotCount})`);
   assert(openState.cards[0].active && openState.cards[0].hasSplitLeft && openState.cards[0].hasSplitRight, 'Card 0 rendered real Co.php split-pane layout');
   assert(Math.abs(openState.cards[0].rect.w - openState.expectedW) <= 2, `Card 0 width (${openState.cards[0].rect.w}px) matches unsqueezed preview width (${openState.expectedW}px)`);
   assert(Math.abs(openState.cards[0].rect.h - openState.expectedH) <= 2, `Card 0 height (${openState.cards[0].rect.h}px) matches unsqueezed preview height (${openState.expectedH}px)`);
   assert(!openState.cards[0].hasLeftRail && !openState.cards[0].hasRightRail, 'Both left and right external rails removed completely');
   assert(openState.cards[0].headerTagCount === 3, `Card 0 header shows 3 inline notification tags after title (got ${openState.cards[0].headerTagCount})`);
-  assert(openState.cards[0].headerCounterText === '1 / 3', `Card 0 header shows inline counter "1 / 3" left of open-link (got "${openState.cards[0].headerCounterText}")`);
+  assert(openState.cards[0].headerCounterText === '1 / 4', `Card 0 header shows inline counter "1 / 4" left of open-link (got "${openState.cards[0].headerCounterText}")`);
   assert(openState.cards[1].hasSplitLeft && !openState.cards[1].active, 'Card 1 lazily preloaded in background');
   assert(openState.cards[2].hasSkeleton, 'Card 2 stayed lazy (skeleton) while Card 0 is active');
+  assert(openState.cards[3].isReplyEntry && openState.cards[3].hasReplyOpenBtn, 'Card 3 rendered ForumReply launcher card with open button');
   assert(openState.cards[1].rect.top < openState.viewportH && openState.cards[1].rect.top > openState.cards[0].rect.bottom, `Card 1 peeks cleanly at bottom (top=${openState.cards[1].rect.top}px < vh=${openState.viewportH}px)`);
   assert(openState.bgPost1Stashed, 'Conflicting background post ID was quarantined while Card 0 is active');
   assert(openState.nativeBadgeCleared, 'Native topbar notification red badge cleared immediately after API fetch');
@@ -432,7 +456,7 @@ export async function run(ctx) {
   await screenshot('harness/.artifacts/wall_dark_card1.png');
 
   // -------------------------------------------------------
-  // 7. Side-zone wheel scroll -> Card 2 & bottom circular gray overscroll
+  // 7. Side-zone wheel scroll -> Card 2 -> Card 3 (ForumReply) & bottom circular gray overscroll
   // -------------------------------------------------------
   const sideX = Math.max(10, Math.round(openState.cards[0].rect.left / 2));
   const sideY = Math.round(openState.viewportH / 2);
@@ -442,6 +466,14 @@ export async function run(ctx) {
     c2Active: document.querySelector('.bb-notice-wall-slot[data-bb-wall-slot="2"] .bb-wall-card').classList.contains('bb-wall-card--active')
   }))()`);
   assert(card2State.c2Active, 'Wheel scroll down on left side zone switched from Card 1 to Card 2');
+
+  // Wheel scroll down -> Card 3 (ForumReply launcher card)
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sideX, y: sideY, deltaX: 0, deltaY: 120 });
+  await sleep(450);
+  const card3State = await evalJs(`(() => ({
+    c3Active: document.querySelector('.bb-notice-wall-slot[data-bb-wall-slot="3"] .bb-wall-card').classList.contains('bb-wall-card--active')
+  }))()`);
+  assert(card3State.c3Active, 'Wheel scroll down on left side zone switched from Card 2 to Card 3 (ForumReply)');
 
   // Wheel scroll down again at bottom -> triggers circular gray bottom overscroll (does not close)
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sideX, y: sideY, deltaX: 0, deltaY: 120 });
@@ -454,7 +486,7 @@ export async function run(ctx) {
   assert(bottomOverscrollState.bottomOverscrollActive, 'Wheel scroll past bottom triggered circular gray bottom overscroll');
   await screenshot('harness/.artifacts/wall_overscroll_bottom.png');
 
-  // Click bottom zone below Card 2 -> must NOT close wall
+  // Click bottom zone below Card 3 -> must NOT close wall
   const bottomClickY = Math.min(openState.viewportH - 8, Math.round((openState.cards[0].rect.bottom + openState.viewportH) / 2));
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: topClickX, y: bottomClickY, button: 'left', clickCount: 1 });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: topClickX, y: bottomClickY, button: 'left', clickCount: 1 });
@@ -462,7 +494,9 @@ export async function run(ctx) {
   const afterBottomClick = await evalJs(`document.querySelector('.bb-notice-wall-backdrop').classList.contains('bb-open')`);
   assert(afterBottomClick, 'Clicking bottom zone below last card did NOT close the wall');
 
-  // Rapid keyboard navigation
+  // Rapid keyboard navigation from Card 3 -> Card 2 -> Card 1 -> Card 0 -> Card 1
+  await realKey('ArrowUp');
+  await sleep(60);
   await realKey('ArrowUp');
   await sleep(60);
   await realKey('ArrowUp');
@@ -502,9 +536,9 @@ export async function run(ctx) {
     };
   })()`);
   assert(afterClose.leakedStashed === 0 && afterClose.bgRestored, 'All background post IDs restored cleanly with zero leaked stashed IDs');
-  assert(afterClose.recentVisible && afterClose.recentMode && afterClose.recentText === '最近通知 (2/3)', `Closed wall collapsed to subtle recent pill "最近通知 (2/3)" (got "${afterClose.recentText}")`);
+  assert(afterClose.recentVisible && afterClose.recentMode && afterClose.recentText === '最近通知 (2/4)', `Closed wall collapsed to subtle recent pill "最近通知 (2/4)" (got "${afterClose.recentText}")`);
 
-  // Reopen from recent pill -> resumes at Card 1 (2/3) with zero extra API calls
+  // Reopen from recent pill -> resumes at Card 1 (2/4) with zero extra API calls
   const apiBeforeResume = apiCallCount;
   await realClick('.bb-unread-wall-pill-text');
   await sleep(450);
@@ -513,15 +547,19 @@ export async function run(ctx) {
     counter: document.querySelector('.bb-wall-card--active .bb-wall-header-counter')?.textContent?.trim()
   }))()`);
   assert(apiCallCount === apiBeforeResume, 'Reopening from recent pill did NOT re-fetch notification API');
-  assert(resumedState.open && resumedState.counter === '2 / 3', `Reopened directly on Card 1 "2 / 3" (got "${resumedState.counter}")`);
+  assert(resumedState.open && resumedState.counter === '2 / 4', `Reopened directly on Card 1 "2 / 4" (got "${resumedState.counter}")`);
 
-  // Close & dismiss recent pill with ×
+  // Close & verify dismiss × is removed and bb:pill-display-setting toggles pill visibility cleanly
   await realKey('Escape');
   await sleep(250);
-  await realClick('.bb-unread-wall-pill-dismiss');
+  const hasDismissBtn = await evalJs(`Boolean(document.querySelector('.bb-unread-wall-pill-dismiss'))`);
+  assert(!hasDismissBtn, 'Dismiss × button is removed from notification pill');
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: false } }))`);
   await sleep(200);
-  const pillDismissed = await evalJs(`!document.querySelector('.bb-unread-wall-pill').classList.contains('bb-visible')`);
-  assert(pillDismissed, 'Clicking × dismissed the recent pill cleanly');
+  const pillHidden = await evalJs(`!document.querySelector('.bb-unread-wall-pill').classList.contains('bb-visible')`);
+  assert(pillHidden, 'Disabling bb:pill-display-setting hid the recent pill cleanly');
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: true } }))`);
+  await sleep(150);
 
   // Native #notificationTab update syncs newest items into recent pill cache
   await evalJs(`(() => {
