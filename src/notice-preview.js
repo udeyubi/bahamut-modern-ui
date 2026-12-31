@@ -728,7 +728,7 @@
       } catch (_) {}
 
       try {
-        const res = await fetch(fetchUrl, { credentials: 'include' });
+        const res = await fetch(fetchUrl, { credentials: 'include', cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const html = await res.text();
         if (reqId !== activeRequestId) return;
@@ -2211,7 +2211,7 @@
       slot.state = 'loading';
 
       try {
-        const res = await fetch(slot.item.fetchUrl, { credentials: 'include' });
+        const res = await fetch(slot.item.fetchUrl, { credentials: 'include', cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const html = await res.text();
         if (sessionId !== wallSessionId) return;
@@ -2691,7 +2691,7 @@
       renderReplyLoadingCard(title, openUrl);
 
       try {
-        const res = await fetch(item.fetchUrl, { credentials: 'include' });
+        const res = await fetch(item.fetchUrl, { credentials: 'include', cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const html = await res.text();
         if (rSessionId !== replySessionId || !replyOpen || !wallOpen) return;
