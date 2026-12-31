@@ -1,0 +1,48 @@
+/* =========================================================
+ * Better Baha - Shared Modal Backdrop & Surface Base
+ * Loaded first at document_start across https://*.gamer.com.tw/*
+ * so all modal stylesheets cascade after it and only declare
+ * their own z-index, sizing, padding, and internal layout.
+ * ========================================================= */
+
+:root {
+  --bb-modal-backdrop-bg: rgba(0, 0, 0, 0.58);
+  --bb-modal-backdrop-blur: 4px;
+  --bb-modal-backdrop-duration: 0.16s;
+  --bb-modal-surface-duration: 0.18s;
+  --bb-modal-surface-enter-transform: translateY(10px) scale(0.985);
+}
+
+.bb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  box-sizing: border-box;
+  background: var(--bb-modal-backdrop-bg);
+  backdrop-filter: blur(var(--bb-modal-backdrop-blur));
+  -webkit-backdrop-filter: blur(var(--bb-modal-backdrop-blur));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--bb-modal-backdrop-duration) ease,
+    visibility var(--bb-modal-backdrop-duration) ease;
+}
+
+.bb-modal-backdrop.bb-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.bb-modal-surface {
+  transform: var(--bb-modal-surface-enter-transform);
+  transition: transform var(--bb-modal-surface-duration) ease;
+}
+
+.bb-modal-backdrop.bb-open .bb-modal-surface {
+  transform: translateY(0) scale(1);
+}

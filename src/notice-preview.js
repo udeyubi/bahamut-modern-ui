@@ -419,14 +419,15 @@
     if (!noticePopover || noticePopover.hasAttribute('data-bb-notice-dialog-init')) return Boolean(noticePopover);
     noticePopover.setAttribute('data-bb-notice-dialog-init', 'true');
 
+    const modal = globalThis.BetterBahaModal;
     // Create reusable centered dialog
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-notice-dialog-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-notice-dialog-backdrop';
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-label', '通知預覽');
     backdrop.innerHTML = `
-      <div class="bb-notice-dialog-card">
+      <div class="bb-modal-surface bb-notice-dialog-card">
         <div class="bb-notice-dialog-header">
           <div class="bb-wall-header-main">
             <div class="bb-notice-dialog-title">通知內容</div>
@@ -592,7 +593,6 @@
     const SINGLE_DIALOG_SELECTOR = '.bb-notice-dialog-backdrop:not(.bb-notice-wall-backdrop)';
 
     function openDialog(urlStr, fallbackTitle, noticeEvent = null) {
-      S.blurExternalInputOnModalOpen?.(backdrop);
       hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
       restoreQuarantinedBackgroundPosts({ syncComments: true, clearDialog: true });
       titleEl.textContent = fallbackTitle || '載入通知中…';
@@ -606,13 +606,22 @@
       extLinkEl.href = urlStr;
       bodyEl.classList.remove('bb-multi-post');
       bodyEl.innerHTML = buildSplitSkeletonHTML();
-      backdrop.classList.add('bb-open');
+      if (modal) {
+        modal.openBackdrop(backdrop);
+      } else {
+        S.blurExternalInputOnModalOpen?.(backdrop);
+        backdrop.classList.add('bb-open');
+      }
     }
 
     function closeDialog() {
       hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
       restoreQuarantinedBackgroundPosts({ syncComments: true, clearDialog: true });
-      backdrop.classList.remove('bb-open');
+      if (modal) {
+        modal.closeBackdrop(backdrop);
+      } else {
+        backdrop.classList.remove('bb-open');
+      }
       activeRequestId++;
     }
 
@@ -677,17 +686,33 @@
       closeDialog();
     });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && backdrop.classList.contains('bb-open')) {
-        if (document.querySelector('dialog.dialogify[open]')) return;
-        if (hasOpenInteractivePopover(backdrop)) {
-          e.preventDefault();
-          hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
-          return;
+    if (modal) {
+      modal.registerEscape({
+        el: backdrop,
+        priority: 955,
+        isOpen: () => modal.isBackdropOpen(backdrop),
+        onEscape: () => {
+          if (hasOpenInteractivePopover(backdrop)) {
+            hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
+            return true;
+          }
+          closeDialog();
+          return true;
         }
-        closeDialog();
-      }
-    });
+      });
+    } else {
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && backdrop.classList.contains('bb-open')) {
+          if (document.querySelector('dialog.dialogify[open]')) return;
+          if (hasOpenInteractivePopover(backdrop)) {
+            e.preventDefault();
+            hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
+            return;
+          }
+          closeDialog();
+        }
+      });
+    }
 
     async function loadNoticeIntoDialog(urlStr, fallbackTitle, options = {}) {
       const reqId = ++activeRequestId;
@@ -1294,8 +1319,9 @@
     pillBtn.addEventListener('pointercancel', (e) => finishPillDrag(e, { cancelled: true }));
 
     // 2. Wall backdrop & dual-pane stage (primary vertical wall + slide-in ForumReply floor carousel)
+    const wallModal = globalThis.BetterBahaModal;
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-notice-dialog-backdrop bb-notice-wall-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-notice-dialog-backdrop bb-notice-wall-backdrop';
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-label', '未讀通知動態牆');
@@ -2635,10 +2661,15 @@
         replyOpen = true;
         replyStandalone = true;
         pillBtn.classList.remove('bb-visible');
-        backdrop.classList.add('bb-wall-reply-no-anim', 'bb-open', 'bb-wall-reply-open', 'bb-wall-reply-standalone');
+        backdrop.classList.add('bb-wall-reply-no-anim', 'bb-wall-reply-open', 'bb-wall-reply-standalone');
         replyPaneEl.setAttribute('aria-hidden', 'false');
         void backdrop.offsetWidth;
         backdrop.classList.remove('bb-wall-reply-no-anim');
+        if (wallModal) {
+          wallModal.openBackdrop(backdrop);
+        } else {
+          backdrop.classList.add('bb-open');
+        }
       } else {
         if (!wallOpen) return;
         hideOpenPopoversInBackdrop(backdrop, WALL_BACKDROP_SELECTOR);
@@ -3122,7 +3153,12 @@
       wallOpen = false;
       replyOpen = false;
       replyStandalone = false;
-      backdrop.classList.remove('bb-open', 'bb-wall-reply-open', 'bb-wall-reply-standalone');
+      if (wallModal) {
+        wallModal.closeBackdrop(backdrop);
+      } else {
+        backdrop.classList.remove('bb-open');
+      }
+      backdrop.classList.remove('bb-wall-reply-open', 'bb-wall-reply-standalone');
       replyPaneEl.setAttribute('aria-hidden', 'true');
       prevEdgeBtn.classList.remove('bb-visible', 'bb-wall-edge-btn--old');
       nextEdgeBtn.classList.remove('bb-visible', 'bb-wall-edge-btn--old');
@@ -3159,7 +3195,11 @@
       const sessionId = ++wallSessionId;
       wallOpen = true;
       pillBtn.classList.remove('bb-visible');
-      backdrop.classList.add('bb-open');
+      if (wallModal) {
+        wallModal.openBackdrop(backdrop);
+      } else {
+        backdrop.classList.add('bb-open');
+      }
 
       if (useCachedResume) {
         renderWallCards(cachedWallItems, { initialIndex: cachedLastIndex });
@@ -3354,9 +3394,30 @@
       { passive: false }
     );
 
+    if (wallModal) {
+      wallModal.registerEscape({
+        el: backdrop,
+        priority: 955,
+        isOpen: () => wallOpen,
+        onEscape: () => {
+          if (hasOpenInteractivePopover(backdrop)) {
+            hideOpenPopoversInBackdrop(backdrop, WALL_BACKDROP_SELECTOR);
+            return true;
+          }
+          if (replyOpen && !replyStandalone) {
+            closeReplyPane();
+          } else {
+            closeWall();
+          }
+          return true;
+        }
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (!wallOpen) return;
       if (e.key === 'Escape') {
+        if (wallModal) return;
         if (document.querySelector('dialog.dialogify[open]')) return;
         if (hasOpenInteractivePopover(backdrop)) {
           e.preventDefault();

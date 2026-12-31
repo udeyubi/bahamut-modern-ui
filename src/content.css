@@ -19,12 +19,15 @@ section.c-section.bb-reply-modal {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background: rgba(0, 0, 0, 0.58) !important;
-  backdrop-filter: blur(2px);
+  background: var(--bb-modal-backdrop-bg, rgba(0, 0, 0, 0.58)) !important;
+  backdrop-filter: blur(var(--bb-modal-backdrop-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--bb-modal-backdrop-blur, 4px));
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.16s ease, visibility 0.16s ease;
+  transition:
+    opacity var(--bb-modal-backdrop-duration, 0.16s) ease,
+    visibility var(--bb-modal-backdrop-duration, 0.16s) ease;
 }
 
 section.c-section.bb-reply-modal.bb-open {
@@ -47,8 +50,8 @@ section.c-section.bb-reply-modal > .c-section__main.c-quick-reply {
   border: 1px solid rgba(0, 0, 0, 0.12) !important;
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35) !important;
   overflow: visible !important;
-  transform: translateY(10px) scale(0.98);
-  transition: transform 0.18s ease;
+  transform: var(--bb-modal-surface-enter-transform, translateY(10px) scale(0.985));
+  transition: transform var(--bb-modal-surface-duration, 0.18s) ease;
 }
 
 html[data-theme="dark"] section.c-section.bb-reply-modal > .c-section__main.c-quick-reply {

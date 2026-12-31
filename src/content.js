@@ -716,11 +716,13 @@
       }
     }
 
+    const modal = globalThis.BetterBahaModal;
     let focusRetryTimer = null;
 
     function openModal() {
       blurExternalInputOnModalOpen?.(replySection);
       replySection.classList.add('bb-open');
+      replyEscHandle?.markOpened();
       document.body.classList.add('bb-reply-modal-open');
       bindIframeControls();
       slideToSendCtrl?.syncCooldown();
@@ -763,21 +765,40 @@
 
     header.querySelector('.bb-modal-close').addEventListener('click', closeModal);
 
-    replySection.addEventListener('mousedown', (e) => {
-      if (e.target === replySection) {
+    if (modal) {
+      modal.bindBackdropDismiss(replySection, closeModal, { stopPropagation: false });
+    } else {
+      replySection.addEventListener('mousedown', (e) => {
+        if (e.target === replySection) {
+          closeModal();
+        }
+      });
+    }
+
+    const replyEscHandle = modal?.registerEscape({
+      el: replySection,
+      priority: 950,
+      isOpen: () => replySection.classList.contains('bb-open'),
+      onEscape: () => {
+        if (slideToSendCtrl?.cancelConfirm()) {
+          return true;
+        }
         closeModal();
+        return true;
       }
     });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
-        if (slideToSendCtrl?.cancelConfirm()) {
-          e.preventDefault();
-          return;
+    if (!modal) {
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
+          if (slideToSendCtrl?.cancelConfirm()) {
+            e.preventDefault();
+            return;
+          }
+          closeModal();
         }
-        closeModal();
-      }
-    });
+      });
+    }
 
     const iframe = quickReply.querySelector('iframe#editor');
     const bindIframeControls = () => {
@@ -795,8 +816,12 @@
         if (!doc._bbEscBound) {
           doc._bbEscBound = true;
           doc.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
-              closeModal();
+            if (e.key === 'Escape') {
+              if (modal) {
+                modal.handleEscape(e);
+              } else if (replySection.classList.contains('bb-open')) {
+                closeModal();
+              }
             }
           });
         }
@@ -2065,9 +2090,21 @@
         popover.style.top = `${top}px`;
       }
 
+      const watchModal = globalThis.BetterBahaModal;
+      const watchEscHandle = watchModal?.registerEscape({
+        el: popover,
+        priority: 940,
+        isOpen: () => popover.classList.contains('bb-open'),
+        onEscape: () => {
+          closePopover();
+          return true;
+        }
+      });
+
       function openPopover() {
         positionPopover();
         popover.classList.add('bb-open');
+        watchEscHandle?.markOpened();
       }
 
       function closePopover() {
@@ -2126,11 +2163,13 @@
         }
       });
 
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && popover.classList.contains('bb-open')) {
-          closePopover();
-        }
-      });
+      if (!watchModal) {
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && popover.classList.contains('bb-open')) {
+            closePopover();
+          }
+        });
+      }
 
       window.addEventListener('pagehide', stopWatchTimer);
 

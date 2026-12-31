@@ -1303,25 +1303,8 @@ html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-
  *   970 @mention | 975 sticker wheel | 980 asset drawer | 985–988 uploader | 990 rename | 992 blacklist dialog
  */
 .bb-mod-dialog-backdrop {
-  position: fixed;
-  inset: 0;
   z-index: 960;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 20px;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(4px);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.16s ease, visibility 0.16s ease;
-}
-
-.bb-mod-dialog-backdrop.bb-open {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
 }
 
 .bb-mod-dialog {
@@ -1335,8 +1318,6 @@ html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
   overflow: hidden;
   color: #18181b;
-  transform: translateY(10px) scale(0.985);
-  transition: transform 0.18s ease;
 }
 
 html[data-theme="dark"] .bb-mod-dialog {
@@ -1344,10 +1325,6 @@ html[data-theme="dark"] .bb-mod-dialog {
   border-color: #36363b;
   box-shadow: 0 24px 68px rgba(0, 0, 0, 0.75);
   color: #f4f4f5;
-}
-
-.bb-mod-dialog-backdrop.bb-open .bb-mod-dialog {
-  transform: translateY(0) scale(1);
 }
 
 .bb-mod-dialog-head {
