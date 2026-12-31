@@ -24,6 +24,9 @@
 - **修正捲動後上方文章標題列反白選取時畫面暴衝回頂部與誤選次導覽列**：
   - 原先 `.c-fixed-header--scroll` 採 `position: sticky`（與巴哈原生寫法相同），在 Chromium 拖曳反白標題文字時會觸發 Blink 的 sticky selection autoscroll 回跳 `scrollY = 0`，連帶拉下 `#BH-menu-path` 造成誤選次導覽文字。
   - 於 `src/content.css` 與 `src/content.js` 將 `.c-fixed-header--scroll.bb-header-slot` 改為 `position: fixed` 並透過 `ResizeObserver` 與 `#BH-menu-path` 槽位（`top`／`left`／`width`）即時對齊，同時將收起中的 `#BH-menu-path.fixed` 與標題列按鈕區設為 `user-select: none`、僅 `.title` 保留 `user-select: text`，反白標題時 `0px` 捲動偏移且不誤選次導覽，上捲還原次導覽列行為完全保留。
+- **全站彈窗遮罩與生命週期統一重構（`modal-shared.{css,js}`）**：
+  - 抽出全站共用遮罩樣式（`src/modal-shared.css`）與生命週期控制器（`src/modal-shared.js`，掛載於 `https://*.gamer.com.tw/*`），統一「我的看板」、「黑名單一覽」、「板務完整名單」、「通知快速預覽／未讀動態牆」、「快速回文」、「圖片上傳紀錄／貼圖預覽／燈箱」與「自訂貼圖名稱」的遮罩色深（`rgba(0, 0, 0, 0.58)`）、模糊度（`blur(4px)`）與進出場過渡節奏。
+  - 修復延遲建立（lazy-mounted）彈窗首次開啟時直接跳顯、沒有淡入動畫的問題，並統一拖曳選字防誤關、背景滾輪鎖定、搜尋框自動失焦與依 `z-index`／開啟順序分層收合的 `Esc` 堆疊（完整避讓巴哈原生 `Dialogify` 與 `PhotoSwipe`）。
 
 ---
 
