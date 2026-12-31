@@ -11,12 +11,13 @@
   }
 }
 
-/* ---------- Progress / Result Toast ---------- */
+/* ---------- Progress / Result Toast ----------
+ * Image uploader layers (985–988): above asset drawer (980), below rename modal (990) & Bahamut Dialogify (1000). */
 .bb-img-toast {
   position: fixed;
   right: 20px;
   bottom: 20px;
-  z-index: 10010;
+  z-index: 985;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -98,7 +99,7 @@
 .bb-img-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10011;
+  z-index: 986;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -178,28 +179,8 @@ html[data-theme="dark"] .bb-img-overlay__sub {
 
 /* ---------- Modal Backdrop & Card (History + Paste Preview) ---------- */
 .bb-img-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10012;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px 16px;
-  box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.16s ease, visibility 0.16s ease;
+  z-index: 987;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
-}
-
-.bb-img-modal-backdrop.bb-open {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
 }
 
 .bb-img-modal {
@@ -214,16 +195,10 @@ html[data-theme="dark"] .bb-img-overlay__sub {
   border: 1px solid rgba(0, 0, 0, 0.1);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.34);
   font-size: 14px;
-  transform: translateY(10px) scale(0.985);
-  transition: transform 0.18s ease;
 }
 
 .bb-img-modal--preview {
   width: min(780px, calc(100vw - 32px));
-}
-
-.bb-img-modal-backdrop.bb-open .bb-img-modal {
-  transform: translateY(0) scale(1);
 }
 
 html[data-theme="dark"] .bb-img-modal {
@@ -644,11 +619,12 @@ html[data-theme="dark"] .bb-img-modal__hint {
   color: #a1a1aa;
 }
 
-/* ---------- Lightbox ---------- */
+/* ---------- Lightbox (zooms thumbnails inside .bb-img-modal-backdrop 987) ----------
+ * Kept at 988 so Bahamut Dialogify (1000) / PhotoSwipe (1500) / Tippy (9999) remain accessible above it. */
 .bb-img-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 10013;
+  z-index: 988;
   display: grid;
   place-items: center;
   padding: 24px;

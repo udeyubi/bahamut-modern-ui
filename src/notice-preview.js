@@ -8,7 +8,8 @@
   if (!S) return;
 
   const NOTICE_PREVIEW_KEY = 'bb_notice_preview';
-  const INTERACTIVE_POPOVER_SELECTOR = '.baha_gif, .add-gif_box, .dropdown-menu, .tippy-option-menu';
+  const INTERACTIVE_POPOVER_SELECTOR =
+    '.baha_gif, .add-gif_box, .dropdown-menu, .tippy-option-menu, .tag-list, #gpbpList';
   const INTERACTIVE_EVENT_TARGET_SELECTOR =
     '.bb-notice-dialog-card, .bb-wall-edge-btn, .bb-wall-left-peek-cover, .bb-wall-reply-right-tab, [data-tippy-root], .tippy-box, .baha_gif, .add-gif_box';
 
@@ -338,13 +339,26 @@
     return true;
   }
 
+  function isOpenCommentDateTippy(root, box, rootBackdrop) {
+    if (!root || !box || !box.matches('.tippy-box[data-theme~="gpbp"]')) return false;
+    if (root.dataset.bbDialogTippy === 'comment-date') return true;
+    const tippyId = root.id;
+    if (!tippyId || !/^tippy-\d+$/.test(tippyId)) return false;
+    const scope = rootBackdrop || document;
+    const ref = scope.querySelector(
+      `.reply-content__header .edittime[data-tippy-content][aria-describedby="${tippyId}"], ` +
+      `.reply-content__footer .edittime[data-tippy-content][aria-describedby="${tippyId}"]`
+    );
+    return Boolean(ref);
+  }
+
   function findOpenInteractiveTippies(rootBackdrop) {
     const openRoots = new Set();
     if (rootBackdrop) {
       rootBackdrop.querySelectorAll('[data-tippy-root]').forEach((root) => {
         const box = root.querySelector('.tippy-box');
         if (!isTippyBoxOpen(box)) return;
-        if (box.querySelector(INTERACTIVE_POPOVER_SELECTOR)) {
+        if (box.querySelector(INTERACTIVE_POPOVER_SELECTOR) || isOpenCommentDateTippy(root, box, rootBackdrop)) {
           openRoots.add(root);
         }
       });
@@ -353,7 +367,10 @@
       if (openRoots.has(root)) return;
       const box = root.querySelector('.tippy-box');
       if (!isTippyBoxOpen(box)) return;
-      if (box.querySelector('.baha_gif, .add-gif_box')) {
+      if (
+        box.querySelector('.baha_gif, .add-gif_box, .tag-list, .dropdown-menu, #gpbpList') ||
+        isOpenCommentDateTippy(root, box, rootBackdrop)
+      ) {
         openRoots.add(root);
       }
     });
@@ -402,14 +419,15 @@
     if (!noticePopover || noticePopover.hasAttribute('data-bb-notice-dialog-init')) return Boolean(noticePopover);
     noticePopover.setAttribute('data-bb-notice-dialog-init', 'true');
 
+    const modal = globalThis.BetterBahaModal;
     // Create reusable centered dialog
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-notice-dialog-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-notice-dialog-backdrop';
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-label', '通知預覽');
     backdrop.innerHTML = `
-      <div class="bb-notice-dialog-card">
+      <div class="bb-modal-surface bb-notice-dialog-card">
         <div class="bb-notice-dialog-header">
           <div class="bb-wall-header-main">
             <div class="bb-notice-dialog-title">通知內容</div>
@@ -588,13 +606,22 @@
       extLinkEl.href = urlStr;
       bodyEl.classList.remove('bb-multi-post');
       bodyEl.innerHTML = buildSplitSkeletonHTML();
-      backdrop.classList.add('bb-open');
+      if (modal) {
+        modal.openBackdrop(backdrop);
+      } else {
+        S.blurExternalInputOnModalOpen?.(backdrop);
+        backdrop.classList.add('bb-open');
+      }
     }
 
     function closeDialog() {
       hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
       restoreQuarantinedBackgroundPosts({ syncComments: true, clearDialog: true });
-      backdrop.classList.remove('bb-open');
+      if (modal) {
+        modal.closeBackdrop(backdrop);
+      } else {
+        backdrop.classList.remove('bb-open');
+      }
       activeRequestId++;
     }
 
@@ -659,17 +686,33 @@
       closeDialog();
     });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && backdrop.classList.contains('bb-open')) {
-        if (document.querySelector('dialog.dialogify[open]')) return;
-        if (hasOpenInteractivePopover(backdrop)) {
-          e.preventDefault();
-          hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
-          return;
+    if (modal) {
+      modal.registerEscape({
+        el: backdrop,
+        priority: 955,
+        isOpen: () => modal.isBackdropOpen(backdrop),
+        onEscape: () => {
+          if (hasOpenInteractivePopover(backdrop)) {
+            hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
+            return true;
+          }
+          closeDialog();
+          return true;
         }
-        closeDialog();
-      }
-    });
+      });
+    } else {
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && backdrop.classList.contains('bb-open')) {
+          if (document.querySelector('dialog.dialogify[open]')) return;
+          if (hasOpenInteractivePopover(backdrop)) {
+            e.preventDefault();
+            hideOpenPopoversInBackdrop(backdrop, SINGLE_DIALOG_SELECTOR);
+            return;
+          }
+          closeDialog();
+        }
+      });
+    }
 
     async function loadNoticeIntoDialog(urlStr, fallbackTitle, options = {}) {
       const reqId = ++activeRequestId;
@@ -1276,8 +1319,9 @@
     pillBtn.addEventListener('pointercancel', (e) => finishPillDrag(e, { cancelled: true }));
 
     // 2. Wall backdrop & dual-pane stage (primary vertical wall + slide-in ForumReply floor carousel)
+    const wallModal = globalThis.BetterBahaModal;
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-notice-dialog-backdrop bb-notice-wall-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-notice-dialog-backdrop bb-notice-wall-backdrop';
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-label', '未讀通知動態牆');
@@ -2597,6 +2641,7 @@
 
     async function openReplyPane(item, { standalone = false } = {}) {
       if (!item?.fetchUrl) return;
+      S.blurExternalInputOnModalOpen?.(backdrop);
       refreshWallOwner();
 
       if (replyCleanupTimer) {
@@ -2616,10 +2661,15 @@
         replyOpen = true;
         replyStandalone = true;
         pillBtn.classList.remove('bb-visible');
-        backdrop.classList.add('bb-wall-reply-no-anim', 'bb-open', 'bb-wall-reply-open', 'bb-wall-reply-standalone');
+        backdrop.classList.add('bb-wall-reply-no-anim', 'bb-wall-reply-open', 'bb-wall-reply-standalone');
         replyPaneEl.setAttribute('aria-hidden', 'false');
         void backdrop.offsetWidth;
         backdrop.classList.remove('bb-wall-reply-no-anim');
+        if (wallModal) {
+          wallModal.openBackdrop(backdrop);
+        } else {
+          backdrop.classList.add('bb-open');
+        }
       } else {
         if (!wallOpen) return;
         hideOpenPopoversInBackdrop(backdrop, WALL_BACKDROP_SELECTOR);
@@ -3103,7 +3153,12 @@
       wallOpen = false;
       replyOpen = false;
       replyStandalone = false;
-      backdrop.classList.remove('bb-open', 'bb-wall-reply-open', 'bb-wall-reply-standalone');
+      if (wallModal) {
+        wallModal.closeBackdrop(backdrop);
+      } else {
+        backdrop.classList.remove('bb-open');
+      }
+      backdrop.classList.remove('bb-wall-reply-open', 'bb-wall-reply-standalone');
       replyPaneEl.setAttribute('aria-hidden', 'true');
       prevEdgeBtn.classList.remove('bb-visible', 'bb-wall-edge-btn--old');
       nextEdgeBtn.classList.remove('bb-visible', 'bb-wall-edge-btn--old');
@@ -3122,6 +3177,7 @@
     }
 
     async function openWall({ forceFetch = false } = {}) {
+      S.blurExternalInputOnModalOpen?.(backdrop);
       refreshWallOwner();
       const singleDialogClose = document.querySelector(
         '.bb-notice-dialog-backdrop.bb-open:not(.bb-notice-wall-backdrop) .bb-modal-close'
@@ -3139,7 +3195,11 @@
       const sessionId = ++wallSessionId;
       wallOpen = true;
       pillBtn.classList.remove('bb-visible');
-      backdrop.classList.add('bb-open');
+      if (wallModal) {
+        wallModal.openBackdrop(backdrop);
+      } else {
+        backdrop.classList.add('bb-open');
+      }
 
       if (useCachedResume) {
         renderWallCards(cachedWallItems, { initialIndex: cachedLastIndex });
@@ -3334,9 +3394,30 @@
       { passive: false }
     );
 
+    if (wallModal) {
+      wallModal.registerEscape({
+        el: backdrop,
+        priority: 955,
+        isOpen: () => wallOpen,
+        onEscape: () => {
+          if (hasOpenInteractivePopover(backdrop)) {
+            hideOpenPopoversInBackdrop(backdrop, WALL_BACKDROP_SELECTOR);
+            return true;
+          }
+          if (replyOpen && !replyStandalone) {
+            closeReplyPane();
+          } else {
+            closeWall();
+          }
+          return true;
+        }
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (!wallOpen) return;
       if (e.key === 'Escape') {
+        if (wallModal) return;
         if (document.querySelector('dialog.dialogify[open]')) return;
         if (hasOpenInteractivePopover(backdrop)) {
           e.preventDefault();

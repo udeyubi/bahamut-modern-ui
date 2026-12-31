@@ -390,6 +390,10 @@
 
   // Block background page wheel scrolling while keeping the browser scrollbar intact (zero layout shift)
   function attachModalWheelLock(modalRoot) {
+    if (typeof globalThis.BetterBahaModal?.attachWheelLock === 'function') {
+      globalThis.BetterBahaModal.attachWheelLock(modalRoot);
+      return;
+    }
     if (!modalRoot || modalRoot._bbWheelLockAttached) return;
     modalRoot._bbWheelLockAttached = true;
 
@@ -757,13 +761,14 @@
     if (modDialogController) return modDialogController;
     if (!document.body) return null;
 
+    const modal = globalThis.BetterBahaModal;
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-mod-dialog-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-mod-dialog-backdrop';
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-labelledby', 'bbModDialogTitle');
     backdrop.innerHTML = `
-      <div class="bb-mod-dialog">
+      <div class="bb-modal-surface bb-mod-dialog">
         <div class="bb-mod-dialog-head">
           <div class="bb-mod-dialog-title" id="bbModDialogTitle"></div>
           <button type="button" class="bb-mod-dialog-close" title="關閉 (Esc)" aria-label="關閉">✕</button>
@@ -778,7 +783,11 @@
     const closeBtn = backdrop.querySelector('.bb-mod-dialog-close');
 
     function close() {
-      backdrop.classList.remove('bb-open');
+      if (modal) {
+        modal.closeBackdrop(backdrop);
+      } else {
+        backdrop.classList.remove('bb-open');
+      }
     }
 
     function open(mods) {
@@ -810,7 +819,12 @@
         frag.appendChild(item);
       }
       bodyEl.appendChild(frag);
-      backdrop.classList.add('bb-open');
+      if (modal) {
+        modal.openBackdrop(backdrop);
+      } else {
+        void backdrop.offsetWidth;
+        backdrop.classList.add('bb-open');
+      }
     }
 
     closeBtn.addEventListener('click', (e) => {
@@ -818,22 +832,21 @@
       close();
     });
 
-    let downOnBackdrop = false;
-    backdrop.addEventListener('mousedown', (e) => {
-      downOnBackdrop = e.target === backdrop;
-    });
-    backdrop.addEventListener('click', (e) => {
-      if (downOnBackdrop && e.target === backdrop) close();
-      downOnBackdrop = false;
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && backdrop.classList.contains('bb-open')) {
-        close();
-      }
-    });
-
-    attachModalWheelLock(backdrop);
+    if (modal) {
+      modal.bindBackdropDismiss(backdrop, close);
+      modal.attachWheelLock(backdrop);
+      modal.registerEscape({
+        el: backdrop,
+        priority: 960,
+        isOpen: () => modal.isBackdropOpen(backdrop),
+        onEscape: () => {
+          close();
+          return true;
+        }
+      });
+    } else {
+      attachModalWheelLock(backdrop);
+    }
 
     modDialogController = { open, close };
     return modDialogController;
@@ -911,6 +924,40 @@
     master.replaceChildren(titleEl, avatarsEl);
   }
 
+  /**
+   * Blur any focused input/textarea outside an opening modal (especially Bahamut's
+   * top search bar `.gsc-input` / `#old_search_input` / `.main-nav input`) and
+   * collapse visible Google CSE autocomplete popups (`table.gssb_c`, e.g. `.gstl_50` /
+   * `.gstl_51`, which float above our modals).
+   */
+  function blurExternalInputOnModalOpen(modalRoot) {
+    if (typeof globalThis.BetterBahaModal?.blurExternalInput === 'function') {
+      globalThis.BetterBahaModal.blurExternalInput(modalRoot);
+      return;
+    }
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      activeEl !== document.body &&
+      activeEl !== document.documentElement &&
+      (!modalRoot || !modalRoot.contains(activeEl))
+    ) {
+      const tag = activeEl.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || activeEl.isContentEditable) {
+        try {
+          activeEl.blur();
+        } catch (_) {}
+      }
+    }
+
+    const csePopups = document.querySelectorAll('table.gssb_c');
+    for (const popup of csePopups) {
+      if (getComputedStyle(popup).display !== 'none') {
+        popup.style.display = 'none';
+      }
+    }
+  }
+
   globalThis.BetterBahaShared = {
     previewThreads,
     readThreadSource,
@@ -923,6 +970,7 @@
     buildCommentsHeaderForFooter,
     renderTwitterPost,
     attachModalWheelLock,
+    blurExternalInputOnModalOpen,
     readCachedBooleanSetting,
     writeCachedBooleanSetting,
     readBooleanSetting,

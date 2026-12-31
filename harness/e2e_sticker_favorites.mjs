@@ -12,6 +12,48 @@
  *     and 500-sticker cap enforcement via the extension's real chrome.storage.local.
  *  7. Captures Dark & Light mode screenshots for visual audit.
  */
+class SessionClient {
+  constructor(cdp, sessionId) {
+    this.cdp = cdp;
+    this.sessionId = sessionId;
+    this.nextId = 1;
+    this.pending = new Map();
+    cdp.on('Target.receivedMessageFromTarget', (params) => {
+      if (params.sessionId !== this.sessionId) return;
+      const msg = JSON.parse(params.message);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(`${msg.error.message} (${msg.error.code})`));
+        else resolve(msg.result);
+      }
+    });
+  }
+  send(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.cdp
+        .send('Target.sendMessageToTarget', {
+          sessionId: this.sessionId,
+          message: JSON.stringify({ id, method, params })
+        })
+        .catch(reject);
+    });
+  }
+  async evalJs(expression) {
+    const res = await this.send('Runtime.evaluate', {
+      expression: `(async () => { return (${expression}); })()`,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    if (res.exceptionDetails) {
+      throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
+    }
+    return res.result?.value;
+  }
+}
+
 export default async function run({ cdp, extensionId, evalJs, realClick, realKey, screenshot, sleep }) {
   const checks = [];
   const assert = (cond, msg, detail = null) => {
@@ -69,38 +111,23 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
     }
   };
 
-  // Track the extension's isolated-world execution context for direct chrome.storage.local inspection
-  let extContextId = null;
-  const extOrigin = `chrome-extension://${extensionId}`;
-  cdp.on('Runtime.executionContextCreated', (params) => {
-    if (params?.context?.origin === extOrigin) {
-      extContextId = params.context.id;
-    }
+  // Open an isolated chrome-extension://<id>/src/popup.html target (flatten: false) for stable
+  // chrome.storage.local operations across Page.reload and iframe churn on the forum tab.
+  const popupUrl = `chrome-extension://${extensionId}/src/popup.html`;
+  const { targetId: popupTargetId } = await cdp.send('Target.createTarget', { url: popupUrl });
+  const { sessionId: popupSessionId } = await cdp.send('Target.attachToTarget', {
+    targetId: popupTargetId,
+    flatten: false
   });
-  await cdp.send('Runtime.disable').catch(() => {});
-  await cdp.send('Runtime.enable');
+  const popup = new SessionClient(cdp, popupSessionId);
+  await popup.send('Page.enable');
+  await sleep(300);
+  await cdp.send('Page.bringToFront');
   await sleep(150);
 
-  const evalExt = async (expression) => {
-    if (!extContextId) {
-      await cdp.send('Runtime.disable').catch(() => {});
-      await cdp.send('Runtime.enable');
-      await sleep(150);
-    }
-    if (!extContextId) {
-      throw new Error('Extension isolated execution context not found');
-    }
-    const res = await cdp.send('Runtime.evaluate', {
-      contextId: extContextId,
-      expression,
-      awaitPromise: true,
-      returnByValue: true
-    });
-    if (res.exceptionDetails) {
-      throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
-    }
-    return res.result?.value;
-  };
+  const evalExt = (expression) => popup.evalJs(expression);
+
+  try {
 
   // Intercept ONLY my_stickers.php so headless unauthenticated browser receives owned packs
   await cdp.send('Fetch.enable', {
@@ -357,7 +384,6 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
   );
 
   // 7. Full Page.reload -> reopen drawer -> default is recent (NOT favorites!), favorites restored
-  extContextId = null;
   const loaded = new Promise((resolve) => {
     cdp.on('Page.loadEventFired', () => resolve());
   });
@@ -394,7 +420,6 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
   await evalExt(`new Promise((resolve) => {
     chrome.storage.local.remove(['bb_favorite_stickers_v1', 'bb_favorite_stickers_meta_v1'], () => resolve(true));
   })`);
-  extContextId = null;
   const loadedAfterWipe = new Promise((resolve) => {
     cdp.on('Page.loadEventFired', () => resolve());
   });
@@ -491,4 +516,7 @@ export default async function run({ cdp, extensionId, evalJs, realClick, realKey
   assert(samples.every((open) => open === false), 'Esc closed drawer cleanly across all transition samples', { samples });
 
   return { passed: checks.length, checks };
+  } finally {
+    await cdp.send('Target.closeTarget', { targetId: popupTargetId }).catch(() => {});
+  }
 }

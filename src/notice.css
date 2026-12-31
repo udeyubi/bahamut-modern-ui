@@ -564,26 +564,8 @@ ul.main-nav__row:has(> .main-nav__item.bahamut-now) {
 }
 
 .bb-boards-dialog-backdrop {
-  position: fixed;
-  inset: 0;
   z-index: 956;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 24px;
-  box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(2px);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.16s ease, visibility 0.16s ease;
-}
-
-.bb-boards-dialog-backdrop.bb-open {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
 }
 
 .bb-boards-dialog-card {
@@ -596,18 +578,12 @@ ul.main-nav__row:has(> .main-nav__item.bahamut-now) {
   border: 1px solid rgba(0, 0, 0, 0.12);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
   overflow: hidden;
-  transform: translateY(10px) scale(0.985);
-  transition: transform 0.18s ease;
 }
 
 html[data-theme="dark"] .bb-boards-dialog-card {
   background: #202023;
   border-color: #36363b;
   box-shadow: 0 24px 68px rgba(0, 0, 0, 0.75);
-}
-
-.bb-boards-dialog-backdrop.bb-open .bb-boards-dialog-card {
-  transform: translateY(0) scale(1);
 }
 
 .bb-boards-dialog-header {
@@ -875,23 +851,11 @@ html[data-theme="dark"] .bb-boards-empty {
 
 /* =========================================================
  * Detected Blacklist List Dialog (Page-Level Modal)
+ * z-index: 992 — above all other Better Baha overlays (950–990) when triggered from popup,
+ * while staying below Bahamut Dialogify (1000), PhotoSwipe (1500), and Tippy (9999).
  * ========================================================= */
 .bb-blk-list-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10002;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 20px 16px;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  box-sizing: border-box;
-}
-
-.bb-blk-list-backdrop.bb-open {
-  display: flex;
+  z-index: 992;
 }
 
 .bb-blk-list-card {

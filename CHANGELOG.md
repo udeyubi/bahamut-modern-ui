@@ -4,6 +4,32 @@
 
 ---
 
+## v1.1.1
+
+### 問題修復與層級收斂
+- **修正留言 `@` 提及選單（`.tag-list`）掉到背景與快速預覽收合異常**：
+  - 巴哈原生 `forum_c.js` 將 `@` 提及 Tippy 掛於 `document.body` 且寫死 inline `z-index: 2`，導致在毛玻璃聚焦卡片（`z-index: 5`）、浮動膠囊（`900–905`）與快速預覽／未讀動態牆／回覆牆（`955`）開啟時被壓到背景後方。
+  - 於 `src/post-card-shared.css` 將 `[data-tippy-root]:has(.tag-list)` 提升至 `z-index: 970 !important`，並將 `.tag-list` 納入快速預覽／通知牆的互動泡泡偵測與 `bb:hide-dialog-tippies` 收合鉤子，確保首次按 `Esc` 或點擊遮罩優先收合選單、關閉／切卡不留殘影。
+- **補齊快速回覆彈窗下巴哈 `editor.js` 漏掉的 6 個浮層層級**：
+  - 於 `src/content.css` 的 `body.bb-reply-modal-open` 補齊 `#_bhrteTableContextMenu`（`960`）、`#_bhrteTableSubContextMenu`（`961`）、`div.bahaRte_popup` 與 `#editorResizerHoverDiv`（`962`）、`#bhrte_tipmask`（`963`）、`#bhrte_tip`（`964`），保留原生相對層級且不再掉到快速回覆彈窗（`950`）後方。
+- **修正快速預覽／通知牆內留言 `⋮` 選單、推噓名單、留言時間與勇者名片掛載／收合**：
+  - 於 `src/page-bridge.js` 與 `src/notice-preview.js` 將快速預覽／未讀牆／回覆牆內的 `.tippy-reply-menu`、`.tippy-gpbp-list`、留言 `.gp-count`/`.bp-count` 與 `.edittime[data-tippy-content]` 統一改掛於 `dialogBackdrop`（`strategy: 'fixed'`）並同步亮／暗色主題（修復深色模式留言 `⋮` 選單樣式未套用），首次 `Esc`／遮罩點擊優先關閉泡泡、不誤關彈窗或誤切卡，關閉／切卡時同步清除 `GamerCard`（`.usercard`）。
+- **全站 `z-index` 階層收斂至巴哈原生基準線（`Dialogify 1000`／`PhotoSwipe 1500`／`Tippy 9999`）之下並新增搜尋框失焦防護**：
+  - 將既有高於 `1000` 的彈窗與抽屜統一收斂至 `960–992`：板務完整名單（`9600 → 960`）、貼圖輪盤（`9800 → 975`）、右側素材抽屜（`10008 → 980`）、圖片上傳器四層（`10010–10013 → 985–988`）、貼圖重新命名彈窗（`10015 → 990`）與黑名單偵測清單彈窗（`10002 → 992`），不再壓住巴哈原生 `Dialogify` 確認視窗、`PhotoSwipe` 看圖燈箱與 `Tippy` 選單，同時維持素材抽屜與貼圖輪盤可覆蓋於快速回文與快速預覽之上。
+  - 新增 `blurExternalInputOnModalOpen()`，於開啟快速回文、單樓快速預覽、未讀通知牆與獨立回覆牆時自動失焦外部搜尋框並收合可見的 Google CSE 搜尋建議表（`table.gssb_c`）。
+- **修正文章圖片防雷（`.is-spoiler-text:has(img)`）在動態載入與快速預覽時大跑版與無法展開**：
+  - 於 `src/post-card-shared.css` 強制套用 `position: relative !important; max-width: 100%`，防止動態載入（快速回文自動載入、無限滾動換頁、監看新回覆）與快速預覽／通知牆的防雷 `::after` 遮罩整片覆蓋整個樓層卡片或預覽左欄。
+  - 於 `src/content.css` 為包著文章圖片的 `.is-spoiler-text` 補上對齊固定框寬度（`width: 100%; max-width: 640px`），避免圖片 lazyload 前塌陷成細條。
+  - 於 `src/page-bridge.js` 新增 `bindPostSpoilers()`，為所有 `bb:hydrate-posts` 動態樓層與快速預覽補綁防雷點擊展開與 `spoiler-tippy`，展開或關閉預覽時自動銷毀 Tippy 不留殘影。
+- **修正捲動後上方文章標題列反白選取時畫面暴衝回頂部與誤選次導覽列**：
+  - 原先 `.c-fixed-header--scroll` 採 `position: sticky`（與巴哈原生寫法相同），在 Chromium 拖曳反白標題文字時會觸發 Blink 的 sticky selection autoscroll 回跳 `scrollY = 0`，連帶拉下 `#BH-menu-path` 造成誤選次導覽文字。
+  - 於 `src/content.css` 與 `src/content.js` 將 `.c-fixed-header--scroll.bb-header-slot` 改為 `position: fixed` 並透過 `ResizeObserver` 與 `#BH-menu-path` 槽位（`top`／`left`／`width`）即時對齊，同時將收起中的 `#BH-menu-path.fixed` 與標題列按鈕區設為 `user-select: none`、僅 `.title` 保留 `user-select: text`，反白標題時 `0px` 捲動偏移且不誤選次導覽，上捲還原次導覽列行為完全保留。
+- **全站彈窗遮罩與生命週期統一重構（`modal-shared.{css,js}`）**：
+  - 抽出全站共用遮罩樣式（`src/modal-shared.css`）與生命週期控制器（`src/modal-shared.js`，掛載於 `https://*.gamer.com.tw/*`），統一「我的看板」、「黑名單一覽」、「板務完整名單」、「通知快速預覽／未讀動態牆」、「快速回文」、「圖片上傳紀錄／貼圖預覽／燈箱」與「自訂貼圖名稱」的遮罩色深（`rgba(0, 0, 0, 0.58)`）、模糊度（`blur(4px)`）與進出場過渡節奏。
+  - 修復延遲建立（lazy-mounted）彈窗首次開啟時直接跳顯、沒有淡入動畫的問題，並統一拖曳選字防誤關、背景滾輪鎖定、搜尋框自動失焦與依 `z-index`／開啟順序分層收合的 `Esc` 堆疊（完整避讓巴哈原生 `Dialogify` 與 `PhotoSwipe`）。
+
+---
+
 ## v1.1.0
 
 ### 新增功能

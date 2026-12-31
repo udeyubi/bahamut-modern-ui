@@ -38,36 +38,17 @@
   let historyBackdrop = null;
   let lightboxEl = null;
 
+  const modal = globalThis.BetterBahaModal;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   function attachWheelLock(modalRoot) {
-    if (typeof globalThis.BetterBahaShared?.attachModalWheelLock === 'function') {
-      globalThis.BetterBahaShared.attachModalWheelLock(modalRoot);
+    if (typeof modal?.attachWheelLock === 'function') {
+      modal.attachWheelLock(modalRoot);
       return;
     }
-    if (!modalRoot || modalRoot._bbWheelLockAttached) return;
-    modalRoot._bbWheelLockAttached = true;
-    modalRoot.addEventListener(
-      'wheel',
-      (e) => {
-        let el = e.target;
-        while (el && el !== modalRoot) {
-          const cs = getComputedStyle(el);
-          const isScrollable =
-            (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
-            el.scrollHeight > el.clientHeight + 1;
-          if (isScrollable) {
-            const atTop = el.scrollTop <= 0 && e.deltaY < 0;
-            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0;
-            if (atTop || atBottom) e.preventDefault();
-            return;
-          }
-          el = el.parentElement;
-        }
-        e.preventDefault();
-      },
-      { passive: false }
-    );
+    if (typeof globalThis.BetterBahaShared?.attachModalWheelLock === 'function') {
+      globalThis.BetterBahaShared.attachModalWheelLock(modalRoot);
+    }
   }
 
   // ---------- Settings sync ----------
@@ -447,16 +428,20 @@
     closeBtn.setAttribute('aria-label', '關閉預覽');
     closeBtn.textContent = '✕';
 
-    let mousedownOnBg = false;
-    lb.addEventListener('mousedown', (event) => {
-      event.stopPropagation();
-      mousedownOnBg = event.target === lb;
-    });
-    lb.addEventListener('click', (event) => {
-      event.stopPropagation();
-      if (mousedownOnBg && event.target === lb) closeLightbox();
-      mousedownOnBg = false;
-    });
+    if (modal) {
+      modal.bindBackdropDismiss(lb, closeLightbox);
+    } else {
+      let mousedownOnBg = false;
+      lb.addEventListener('mousedown', (event) => {
+        event.stopPropagation();
+        mousedownOnBg = event.target === lb;
+      });
+      lb.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (mousedownOnBg && event.target === lb) closeLightbox();
+        mousedownOnBg = false;
+      });
+    }
     closeBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       closeLightbox();
@@ -466,6 +451,7 @@
     lb.append(img, closeBtn);
     document.body.appendChild(lb);
     lightboxEl = lb;
+    lightboxEscHandle?.markOpened();
   }
 
   // ---------- History Dialog ----------
@@ -474,10 +460,14 @@
     if (!historyBackdrop) return;
     const target = historyBackdrop;
     historyBackdrop = null;
-    target.classList.remove('bb-open');
-    setTimeout(() => {
-      if (target.isConnected) target.remove();
-    }, 180);
+    if (modal) {
+      modal.closeBackdrop(target, { removeOnClose: true, removeDelayMs: 180 });
+    } else {
+      target.classList.remove('bb-open');
+      setTimeout(() => {
+        if (target.isConnected) target.remove();
+      }, 180);
+    }
   }
 
   async function openHistory({ trusted = false } = {}) {
@@ -488,9 +478,9 @@
     historyBackdrop = null;
 
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-img-modal-backdrop bb-img-history-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-img-modal-backdrop bb-img-history-backdrop';
     backdrop.innerHTML = `
-      <div class="bb-img-modal" role="dialog" aria-modal="true" aria-labelledby="bb-img-history-title">
+      <div class="bb-modal-surface bb-img-modal" role="dialog" aria-modal="true" aria-labelledby="bb-img-history-title">
         <div class="bb-img-modal__header">
           <div class="bb-img-modal__title-group">
             <span class="bb-img-modal__title-icon">${IMAGE_ICON}</span>
@@ -518,11 +508,16 @@
     document.body.appendChild(backdrop);
     historyBackdrop = backdrop;
 
-    requestAnimationFrame(() => {
-      if (historyBackdrop === backdrop) {
-        backdrop.classList.add('bb-open');
-      }
-    });
+    if (modal) {
+      modal.openBackdrop(backdrop);
+      historyEscHandle?.markOpened();
+    } else {
+      requestAnimationFrame(() => {
+        if (historyBackdrop === backdrop) {
+          backdrop.classList.add('bb-open');
+        }
+      });
+    }
 
     const grid = backdrop.querySelector('.bb-img-grid');
     const moreButton = backdrop.querySelector('.bb-img-more');
@@ -653,16 +648,20 @@
       }
     };
 
-    let mousedownOnBackdrop = false;
-    backdrop.addEventListener('mousedown', (event) => {
-      event.stopPropagation();
-      mousedownOnBackdrop = event.target === backdrop;
-    });
-    backdrop.addEventListener('click', (event) => {
-      event.stopPropagation();
-      if (mousedownOnBackdrop && event.target === backdrop) closeHistory();
-      mousedownOnBackdrop = false;
-    });
+    if (modal) {
+      modal.bindBackdropDismiss(backdrop, closeHistory);
+    } else {
+      let mousedownOnBackdrop = false;
+      backdrop.addEventListener('mousedown', (event) => {
+        event.stopPropagation();
+        mousedownOnBackdrop = event.target === backdrop;
+      });
+      backdrop.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (mousedownOnBackdrop && event.target === backdrop) closeHistory();
+        mousedownOnBackdrop = false;
+      });
+    }
 
     closeBtn.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -728,9 +727,9 @@
     document.querySelectorAll('.bb-img-preview-backdrop').forEach((el) => el.remove());
 
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-img-modal-backdrop bb-img-preview-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-img-modal-backdrop bb-img-preview-backdrop';
     backdrop.innerHTML = `
-      <div class="bb-img-modal bb-img-modal--preview" role="dialog" aria-modal="true" aria-labelledby="bb-img-preview-title">
+      <div class="bb-modal-surface bb-img-modal bb-img-modal--preview" role="dialog" aria-modal="true" aria-labelledby="bb-img-preview-title">
         <div class="bb-img-modal__header">
           <div class="bb-img-modal__title-group">
             <span class="bb-img-modal__title-icon">${IMAGE_ICON}</span>
@@ -777,10 +776,14 @@
       items.forEach((item) => URL.revokeObjectURL(item.url));
       items = [];
       pendingPaste = null;
-      backdrop.classList.remove('bb-open');
-      setTimeout(() => {
-        if (backdrop.isConnected) backdrop.remove();
-      }, 180);
+      if (modal) {
+        modal.closeBackdrop(backdrop, { removeOnClose: true, removeDelayMs: 180 });
+      } else {
+        backdrop.classList.remove('bb-open');
+        setTimeout(() => {
+          if (backdrop.isConnected) backdrop.remove();
+        }, 180);
+      }
     };
 
     const add = (incoming) => {
@@ -846,27 +849,36 @@
       close();
     });
 
-    let mousedownOnBackdrop = false;
-    backdrop.addEventListener('mousedown', (event) => {
-      event.stopPropagation();
-      mousedownOnBackdrop = event.target === backdrop;
-    });
-    backdrop.addEventListener('click', (event) => {
-      event.stopPropagation();
-      if (mousedownOnBackdrop && event.target === backdrop) close();
-      mousedownOnBackdrop = false;
-    });
+    if (modal) {
+      modal.bindBackdropDismiss(backdrop, close);
+    } else {
+      let mousedownOnBackdrop = false;
+      backdrop.addEventListener('mousedown', (event) => {
+        event.stopPropagation();
+        mousedownOnBackdrop = event.target === backdrop;
+      });
+      backdrop.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (mousedownOnBackdrop && event.target === backdrop) close();
+        mousedownOnBackdrop = false;
+      });
+    }
     attachWheelLock(backdrop);
 
     pendingPaste = { add, close };
     add(sources);
     document.body.appendChild(backdrop);
-    requestAnimationFrame(() => {
-      if (!closed) {
-        backdrop.classList.add('bb-open');
-        cancelButton.focus();
-      }
-    });
+    if (modal) {
+      modal.openBackdrop(backdrop, { focusEl: cancelButton });
+      previewEscHandle?.markOpened();
+    } else {
+      requestAnimationFrame(() => {
+        if (!closed) {
+          backdrop.classList.add('bb-open');
+          cancelButton.focus();
+        }
+      });
+    }
   }
 
   // ---------- Event Handlers ----------
@@ -891,8 +903,40 @@
     }
   }
 
+  const lightboxEscHandle = modal?.registerEscape({
+    getEl: () => lightboxEl,
+    priority: 988,
+    isOpen: () => Boolean(lightboxEl),
+    onEscape: () => {
+      closeLightbox();
+      return true;
+    }
+  });
+  const previewEscHandle = modal?.registerEscape({
+    getEl: () => document.querySelector('.bb-img-preview-backdrop'),
+    priority: 987,
+    isOpen: () => Boolean(pendingPaste),
+    onEscape: () => {
+      pendingPaste?.close();
+      return true;
+    }
+  });
+  const historyEscHandle = modal?.registerEscape({
+    getEl: () => historyBackdrop,
+    priority: 987,
+    isOpen: () => Boolean(historyBackdrop),
+    onEscape: () => {
+      closeHistory();
+      return true;
+    }
+  });
+
   function handleKeydown(event) {
     if (event.key !== 'Escape') return;
+    if (modal) {
+      modal.handleEscape(event);
+      return;
+    }
     if (document.querySelector('dialog.dialogify[open]')) return;
     if (lightboxEl) {
       event.preventDefault();
@@ -911,7 +955,9 @@
 
   window.addEventListener('paste', (event) => handlePaste(event, null), true);
   window.addEventListener('dragenter', handleDragEnter, true);
-  window.addEventListener('keydown', handleKeydown, true);
+  if (!modal) {
+    window.addEventListener('keydown', handleKeydown, true);
+  }
   document.addEventListener(
     'focusin',
     (event) => {

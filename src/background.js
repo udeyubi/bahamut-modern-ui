@@ -9,6 +9,12 @@ const SHOP_TIMEOUT_MS = 15000;
 
 const CONTENT_SCRIPTS = [
   {
+    id: 'bb-modal-shared-css',
+    matches: ['https://*.gamer.com.tw/*'],
+    css: ['src/modal-shared.css'],
+    runAt: 'document_start'
+  },
+  {
     id: 'bb-notice-css',
     matches: ['https://*.gamer.com.tw/*'],
     css: ['src/notice.css'],
@@ -17,7 +23,7 @@ const CONTENT_SCRIPTS = [
   {
     id: 'bb-global-js',
     matches: ['https://*.gamer.com.tw/*'],
-    js: ['src/blacklist-core.js', 'src/global.js'],
+    js: ['src/blacklist-core.js', 'src/modal-shared.js', 'src/global.js'],
     runAt: 'document_start'
   },
   {

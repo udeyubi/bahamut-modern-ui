@@ -460,34 +460,16 @@
   }
 
   // ---------- Wheel Lock ----------
+  const modal = globalThis.BetterBahaModal;
+
   function attachWheelLock(root) {
-    if (typeof globalThis.BetterBahaShared?.attachModalWheelLock === 'function') {
-      globalThis.BetterBahaShared.attachModalWheelLock(root);
+    if (typeof modal?.attachWheelLock === 'function') {
+      modal.attachWheelLock(root);
       return;
     }
-    if (!root || root._bbWheelLockAttached) return;
-    root._bbWheelLockAttached = true;
-    root.addEventListener(
-      'wheel',
-      (e) => {
-        let el = e.target;
-        while (el && el !== root) {
-          const cs = getComputedStyle(el);
-          const scrollable =
-            (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
-            el.scrollHeight > el.clientHeight + 1;
-          if (scrollable) {
-            const atTop = el.scrollTop <= 0 && e.deltaY < 0;
-            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0;
-            if (atTop || atBottom) e.preventDefault();
-            return;
-          }
-          el = el.parentElement;
-        }
-        e.preventDefault();
-      },
-      { passive: false }
-    );
+    if (typeof globalThis.BetterBahaShared?.attachModalWheelLock === 'function') {
+      globalThis.BetterBahaShared.attachModalWheelLock(root);
+    }
   }
 
   // ---------- Build Drawer DOM ----------
@@ -858,9 +840,9 @@
     const currentName = stickerNamesMap[stickerKey(packId, sid)] || '';
 
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-ad-rename-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-ad-rename-backdrop';
     backdrop.innerHTML = `
-      <form class="bb-ad-rename-modal" role="dialog" aria-modal="true" aria-label="命名貼圖">
+      <form class="bb-modal-surface bb-ad-rename-modal" role="dialog" aria-modal="true" aria-label="命名貼圖">
         <div class="bb-ad-rename-header">
           <h3>自訂貼圖名稱</h3>
           <button type="button" class="bb-ad-close" data-rename-cancel title="關閉 (Esc)" aria-label="關閉">✕</button>
@@ -925,32 +907,45 @@
       });
     });
 
-    let mousedownOnBg = false;
-    backdrop.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      mousedownOnBg = e.target === backdrop;
-    });
-    backdrop.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (mousedownOnBg && e.target === backdrop) closeStickerRename();
-      mousedownOnBg = false;
-    });
+    if (modal) {
+      modal.bindBackdropDismiss(backdrop, closeStickerRename);
+    } else {
+      let mousedownOnBg = false;
+      backdrop.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        mousedownOnBg = e.target === backdrop;
+      });
+      backdrop.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (mousedownOnBg && e.target === backdrop) closeStickerRename();
+        mousedownOnBg = false;
+      });
+    }
     attachWheelLock(backdrop);
 
     document.body.appendChild(backdrop);
     renameBackdropEl = backdrop;
-    // Force layout flush so visibility: visible is computed before calling focus()
-    void backdrop.offsetWidth;
-    backdrop.classList.add('bb-open');
-    void backdrop.offsetWidth;
-    input.focus();
-    input.select();
-    setTimeout(() => {
-      if (renameBackdropEl === backdrop && document.activeElement !== input) {
-        input.focus();
-        input.select();
-      }
-    }, 50);
+    if (modal) {
+      modal.openBackdrop(backdrop, {
+        focusEl: input,
+        selectText: true,
+        ensureFocusRetryMs: 50
+      });
+      renameEscHandle?.markOpened();
+    } else {
+      // Force layout flush so visibility: visible is computed before calling focus()
+      void backdrop.offsetWidth;
+      backdrop.classList.add('bb-open');
+      void backdrop.offsetWidth;
+      input.focus();
+      input.select();
+      setTimeout(() => {
+        if (renameBackdropEl === backdrop && document.activeElement !== input) {
+          input.focus();
+          input.select();
+        }
+      }, 50);
+    }
   }
 
   function closeStickerRename() {
@@ -958,10 +953,14 @@
     if (!renameBackdropEl) return;
     const target = renameBackdropEl;
     renameBackdropEl = null;
-    target.classList.remove('bb-open');
-    setTimeout(() => {
-      if (target.isConnected) target.remove();
-    }, 180);
+    if (modal) {
+      modal.closeBackdrop(target, { removeOnClose: true, removeDelayMs: 180 });
+    } else {
+      target.classList.remove('bb-open');
+      setTimeout(() => {
+        if (target.isConnected) target.remove();
+      }, 180);
+    }
   }
 
   function readNativeRecentStickers() {
@@ -1778,6 +1777,7 @@
     const el = ensureDrawer();
     if (!el) return;
     isOpen = true;
+    drawerEscHandle?.markOpened();
     activeTriggerEl = triggerEl || activeTriggerEl;
     updateTargetPill();
     switchTab(tab || activeTab, { persist: false });
@@ -2318,6 +2318,7 @@
     el.style.setProperty('--bb-sw-bubble', `${wheelProfile.bubbleSize}px`);
 
     wheelOpen = true;
+    wheelEscHandle?.markOpened();
     el.hidden = false;
     updateWheelMetaBar();
     updateWheelPosition();
@@ -2593,26 +2594,56 @@
     });
   }
 
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key === 'Escape') {
-        if (isOpen) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          if (renamingSticker) closeStickerRename();
-          else closeDrawer();
-          return;
+  const renameEscHandle = modal?.registerEscape({
+    getEl: () => renameBackdropEl,
+    priority: 990,
+    isOpen: () => Boolean(renamingSticker && renameBackdropEl),
+    onEscape: () => {
+      closeStickerRename();
+      return true;
+    }
+  });
+  const drawerEscHandle = modal?.registerEscape({
+    getEl: () => drawerEl,
+    priority: 980,
+    isOpen: () => isOpen,
+    onEscape: () => {
+      closeDrawer();
+      return true;
+    }
+  });
+  const wheelEscHandle = modal?.registerEscape({
+    getEl: () => wheelEl,
+    priority: 975,
+    isOpen: () => wheelOpen,
+    onEscape: () => {
+      closeStickerWheel();
+      return true;
+    }
+  });
+
+  if (!modal) {
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape') {
+          if (isOpen) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (renamingSticker) closeStickerRename();
+            else closeDrawer();
+            return;
+          }
+          if (wheelOpen) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            closeStickerWheel();
+          }
         }
-        if (wheelOpen) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          closeStickerWheel();
-        }
-      }
-    },
-    true
-  );
+      },
+      true
+    );
+  }
 
   window.addEventListener('bb:open-asset-drawer', (e) => {
     openDrawer({ tab: e?.detail?.tab || null });

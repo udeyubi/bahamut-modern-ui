@@ -4,18 +4,18 @@
  *    zero extension-caused layout shifts, pill hidden, native B.php list untouched.
  * 2. Unread/recent pill + wall lifecycle on B.php using real live Co.php floors:
  *    - Badge observer (display:none ignored, visible shows pill)
- *    - Geometry & z-index (clears .main-nav, .BH-menuE, board right buttons; below .main-nav & #BH-menu-path)
+ *    - Geometry & z-index (clears .main-nav, .BH-menuE, board right buttons; between #BH-menu-path (90) and .main-nav (100))
  *    - Light & dark theme screenshots
  *    - Click-to-open -> fetches navigation_notification.php -> clears native badge -> lazy-loads
  *      forum_c.js, sticker.js, baha_gif.css & hidden Tippy templates
  *    - Real Co.php split-pane render, commentFormatter, initCommentInput, sticker delegate,
- *      comment sort/expand controls, PhotoSwipe check
+ *      comment sort/expand controls, PhotoSwipe check, plus ForumReply launcher card
  *    - Card switching with 50/150/400/1500ms transition sampling, rapid Arrow keys, close ->
- *      recent pill "最近通知 (x/y)", resume without re-fetching API, × dismiss
+ *      recent pill "最近通知 (x/y)", resume without re-fetching API, bb:pill-display-setting toggle
  * 3. Notification popover quick-preview lifecycle on B.php:
  *    - Real click on Co.php link -> split-pane dialog renders & hydrates (light + dark screenshots)
  *    - Close via close button, Esc, backdrop click (mid-transition sampling)
- *    - Multi-post C.php link NOT intercepted
+ *    - Non-reply multi-post C.php link NOT intercepted
  *    - Disabling bb_notice_preview setting stops intercepting Co.php links
  * 4. Post-hydration B.php native DOM & CSS integrity check.
  */
@@ -64,6 +64,7 @@ export async function run(ctx) {
     const firstRow = document.querySelector('.b-list__row');
     const firstRowStyle = firstRow ? getComputedStyle(firstRow) : null;
 
+    const bsn = new URLSearchParams(location.search).get('bsn') || '23805';
     const cLinks = Array.from(document.querySelectorAll('a[href*="C.php?bsn="]'))
       .map((a) => {
         try {
@@ -73,10 +74,11 @@ export async function run(ctx) {
           return null;
         }
       })
-      .filter((x) => x && x.bsn === '23805' && x.snA && /^\\d+$/.test(x.snA));
+      .filter((x) => x && x.bsn === bsn && x.snA && /^\\d+$/.test(x.snA));
     const uniqueSnAs = [...new Set(cLinks.map((x) => x.snA))].slice(0, 6);
 
     return {
+      bsn,
       hasPill: Boolean(pill),
       pillVisible: pill ? pill.classList.contains('bb-visible') : false,
       hasWall: Boolean(wall),
@@ -113,7 +115,7 @@ export async function run(ctx) {
   assert(initState.uniqueSnAs.length >= 2, `Discovered real threads on B.php (${initState.uniqueSnAs.join(', ')})`);
 
   // Discover >= 3 real Co.php floor sn IDs from live threads on this board (preferring posts with comments)
-  const bsn = '23805';
+  const bsn = initState.bsn;
   const discovered = await evalJs(`(async () => {
     const snAs = ${JSON.stringify(initState.uniqueSnAs)};
     const floors = [];
@@ -152,6 +154,14 @@ export async function run(ctx) {
   // -------------------------------------------------------
   const badgeMounted = await evalJs(`(() => {
     const nav = document.querySelector('.main-nav');
+    let acct = nav?.querySelector('.member-popover__account');
+    if (!acct && nav) {
+      acct = document.createElement('span');
+      acct.className = 'member-popover__account bb-test-account';
+      acct.style.display = 'none';
+      nav.appendChild(acct);
+    }
+    if (acct) acct.textContent = 'bbtestuser';
     let badge = document.querySelector('.main-nav .tool__icon.icon-notice ~ .notification-badge');
     if (!badge && nav) {
       const btn = document.createElement('button');
@@ -211,7 +221,10 @@ export async function run(ctx) {
   assert(pillGeo.visible && pillGeo.text === '有 5 則未讀通知', `Unread pill visible with text "${pillGeo.text}"`);
   assert(!pillGeo.overlapsNav && !pillGeo.overlapsMenuE && !pillGeo.overlapsRightBtns, `Pill (top=${pillGeo.pillRect.top}px) clears .main-nav, .BH-menuE, and board top-right buttons`);
   assert(!pillGeo.overlapsBList, 'Pill does not overlap .b-list-wrap article list');
-  assert(pillGeo.pillZ < pillGeo.navZ && pillGeo.pillZ < pillGeo.menuPathZ, `Pill z-index (${pillGeo.pillZ}) stays below .main-nav (${pillGeo.navZ}) and #BH-menu-path (${pillGeo.menuPathZ})`);
+  assert(
+    pillGeo.pillZ > pillGeo.menuPathZ && pillGeo.pillZ < pillGeo.navZ,
+    `Pill z-index (${pillGeo.pillZ}) sits between #BH-menu-path (${pillGeo.menuPathZ}) and .main-nav (${pillGeo.navZ})`
+  );
   assert(pillGeo.bgLight === 'rgb(17, 126, 150)', `Light mode pill background matches #117e96 (got ${pillGeo.bgLight})`);
 
   await screenshot('harness/.artifacts/bpage_pill_light.png');
@@ -251,15 +264,6 @@ export async function run(ctx) {
         },
         {
           new: true,
-          url: `https://forum.gamer.com.tw/C.php?bsn=${bsn}&snA=${f1.snA}`,
-          message: '在討論串中有了新的回應',
-          date: '6 分鐘前',
-          image: '',
-          notificationKey: 'bex1',
-          switch: { onoff: true, name: 'ForumReply', id: 3 }
-        },
-        {
-          new: true,
           url: `https://forum.gamer.com.tw/Co.php?bsn=${bsn}&sn=${sn2}`,
           message: 'Bob 在留言中提到了你',
           date: '10 分鐘前',
@@ -275,6 +279,15 @@ export async function run(ctx) {
           image: '',
           notificationKey: 'bk4',
           switch: { onoff: true, name: 'ForumComment', id: 5 }
+        },
+        {
+          new: true,
+          url: `https://forum.gamer.com.tw/C.php?bsn=${bsn}&snA=${f1.snA}`,
+          message: '在討論串中有了新的回應',
+          date: '20 分鐘前',
+          image: '',
+          notificationKey: 'bk5',
+          switch: { onoff: true, name: 'ForumReply', id: 3 }
         }
       ]
     }
@@ -312,6 +325,7 @@ export async function run(ctx) {
     const c0 = slots[0]?.querySelector('.bb-wall-card');
     const c1 = slots[1]?.querySelector('.bb-wall-card');
     const c2 = slots[2]?.querySelector('.bb-wall-card');
+    const c3 = slots[3]?.querySelector('.bb-wall-card');
     const body0 = c0?.querySelector('.bb-notice-dialog-body');
     const commentNodes = body0 ? Array.from(body0.querySelectorAll('.comment_content')) : [];
     const formattedComments = commentNodes.filter((n) => n.getAttribute('data-formatted') === 'yes').length;
@@ -330,6 +344,7 @@ export async function run(ctx) {
       c0Counter: c0?.querySelector('.bb-wall-header-counter')?.textContent?.trim() || '',
       c1Loaded: Boolean(c1?.querySelector('.bb-notice-dialog-body .bb-x-left')),
       c2Skeleton: Boolean(c2?.querySelector('.bb-notice-dialog-skeleton')),
+      c3IsReplyEntry: Boolean(c3?.classList.contains('bb-wall-card--reply-entry')),
       hasForumC: Boolean(window.Forum?.C),
       hasSticker: Boolean(window.Bahamut?.Sticker),
       hasBahaGifCss: Boolean(document.querySelector('link[href*="baha_gif.css"]')),
@@ -348,10 +363,11 @@ export async function run(ctx) {
   })()`);
 
   assert(apiCallCount === 1, `Notification API called once (got ${apiCallCount})`);
-  assert(wallOpenState.wallOpen && wallOpenState.slotCount === 3, `Wall opened with 3 deduplicated cards (got ${wallOpenState.slotCount})`);
+  assert(wallOpenState.wallOpen && wallOpenState.slotCount === 4, `Wall opened with 4 cards (3 deduplicated Co.php floors + 1 ForumReply, got ${wallOpenState.slotCount})`);
   assert(wallOpenState.c0Active && wallOpenState.c0HasLeft && wallOpenState.c0HasRight, 'Card 0 rendered split-pane layout on B.php');
-  assert(wallOpenState.c0TagCount === 2 && wallOpenState.c0Counter === '1 / 3', `Card 0 shows 2 merged tags & counter "1 / 3" (got tags=${wallOpenState.c0TagCount}, counter="${wallOpenState.c0Counter}")`);
+  assert(wallOpenState.c0TagCount === 2 && wallOpenState.c0Counter === '1 / 4', `Card 0 shows 2 merged tags & counter "1 / 4" (got tags=${wallOpenState.c0TagCount}, counter="${wallOpenState.c0Counter}")`);
   assert(wallOpenState.c1Loaded && wallOpenState.c2Skeleton, 'Card 1 preloaded & Card 2 stayed skeleton');
+  assert(wallOpenState.c3IsReplyEntry, 'Card 3 rendered ForumReply launcher entry card');
   assert(wallOpenState.hasForumC && wallOpenState.hasSticker && wallOpenState.hasBahaGifCss, 'Lazy-loaded forum_c.js, sticker.js, and baha_gif.css on first open');
   assert(wallOpenState.hasTemplates, 'Imported hidden Tippy templates (#optionMenu, #postInfo, #replyMenu) from Co.php');
   assert(wallOpenState.stickerInit, 'Sticker delegate initialized on dialog container');
@@ -449,12 +465,12 @@ export async function run(ctx) {
     };
   })()`);
   assert(
-    recentPillState.visible && recentPillState.recentMode && recentPillState.text === '最近通知 (2/3)',
-    `Wall closed to recent pill "最近通知 (2/3)" (got ${JSON.stringify(recentPillState)})`
+    recentPillState.visible && recentPillState.recentMode && recentPillState.text === '最近通知 (2/4)',
+    `Wall closed to recent pill "最近通知 (2/4)" (got ${JSON.stringify(recentPillState)})`
   );
   await screenshot('harness/.artifacts/bpage_recent_pill.png');
 
-  // Reopen from recent pill -> resumes at 2/3 without re-fetching API
+  // Reopen from recent pill -> resumes at 2/4 without re-fetching API
   const apiBeforeResume = apiCallCount;
   await realClick('.bb-unread-wall-pill-text');
   await sleep(450);
@@ -463,15 +479,19 @@ export async function run(ctx) {
     counter: document.querySelector('.bb-wall-card--active .bb-wall-header-counter')?.textContent?.trim()
   })`);
   assert(apiCallCount === apiBeforeResume, 'Reopening from recent pill made zero extra notification API calls');
-  assert(resumeState.open && resumeState.counter === '2 / 3', `Resumed cleanly at Card 1 "2 / 3" (got "${resumeState.counter}")`);
+  assert(resumeState.open && resumeState.counter === '2 / 4', `Resumed cleanly at Card 1 "2 / 4" (got "${resumeState.counter}")`);
 
-  // Close with Esc and dismiss recent pill with ×
+  // Close with Esc and verify dismiss × is removed & bb:pill-display-setting hides pill cleanly
   await realKey('Escape');
   await sleep(250);
-  await realClick('.bb-unread-wall-pill-dismiss');
+  const hasDismissBtn = await evalJs(`Boolean(document.querySelector('.bb-unread-wall-pill-dismiss'))`);
+  assert(!hasDismissBtn, 'Dismiss × button is removed from notification pill (controlled via popup toggle)');
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: false } }))`);
   await sleep(200);
-  const dismissed = await evalJs(`!document.querySelector('.bb-unread-wall-pill').classList.contains('bb-visible')`);
-  assert(dismissed, 'Clicking × dismissed recent pill cleanly');
+  const hiddenByToggle = await evalJs(`!document.querySelector('.bb-unread-wall-pill').classList.contains('bb-visible')`);
+  assert(hiddenByToggle, 'Disabling bb:pill-display-setting hides recent pill cleanly');
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: true } }))`);
+  await sleep(150);
 
   // -------------------------------------------------------
   // 6. Notice Popover Quick-Preview Dialog Lifecycle on B.php
@@ -499,7 +519,7 @@ export async function run(ctx) {
       </li>
       <li class="member-service__item">
         <a id="bbTestCLink" href="https://forum.gamer.com.tw/C.php?bsn=${bsn}&snA=${f1.snA}" class="member-service__content" target="_blank">
-          <div class="member-service__inner"><p class="member-service__msg">在討論串中有了新的回應</p><time class="member-service__time">3 分鐘前</time></div>
+          <div class="member-service__inner"><p class="member-service__msg">你的文章已被收錄至精華區</p><time class="member-service__time">3 分鐘前</time></div>
         </a>
       </li>
     \`;
@@ -577,7 +597,7 @@ export async function run(ctx) {
     const dlgOpen = document.querySelector('.bb-notice-dialog-backdrop:not(.bb-notice-wall-backdrop)').classList.contains('bb-open');
     return { preventedByExtension, dlgOpen };
   })()`);
-  assert(!cLinkIntercepted.preventedByExtension && !cLinkIntercepted.dlgOpen, 'Multi-post C.php link inside .notice-popover is NOT intercepted');
+  assert(!cLinkIntercepted.preventedByExtension && !cLinkIntercepted.dlgOpen, 'Non-reply multi-post C.php link inside .notice-popover is NOT intercepted');
 
   // Disabling bb_notice_preview setting stops intercepting Co.php links
   const disabledSettingCheck = await evalJs(`(() => {

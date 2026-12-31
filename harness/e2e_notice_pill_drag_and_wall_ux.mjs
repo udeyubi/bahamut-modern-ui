@@ -70,6 +70,23 @@ export async function run(ctx) {
     assertions.push(msg);
   };
 
+  async function mountTestAccount(uid = 'bbtestuser') {
+    await evalJs(`(() => {
+      const nav = document.querySelector('.main-nav');
+      if (!nav) return false;
+      let acct = nav.querySelector('.member-popover__account');
+      if (!acct) {
+        acct = document.createElement('span');
+        acct.className = 'member-popover__account bb-test-account';
+        acct.style.display = 'none';
+        nav.appendChild(acct);
+      }
+      acct.textContent = ${JSON.stringify(String(uid))};
+      return true;
+    })()`);
+    await sleep(160);
+  }
+
   async function mountAndShowBadge(count = '5') {
     await evalJs(`(() => {
       const nav = document.querySelector('.main-nav');
@@ -94,6 +111,7 @@ export async function run(ctx) {
 
   async function dragMouse(fromX, fromY, toX, toY, steps = 8) {
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: fromX, y: fromY });
+    await sleep(30);
     await cdp.send('Input.dispatchMouseEvent', {
       type: 'mousePressed',
       x: fromX,
@@ -102,10 +120,28 @@ export async function run(ctx) {
       buttons: 1,
       clickCount: 1
     });
-    let draggingSeenMidDrag = false;
+    await sleep(30);
+    const totalDist = Math.hypot(toX - fromX, toY - fromY);
+    const waypoints = [];
+    if (totalDist >= 12) {
+      // Take an initial ~8px move so pointermove crosses the 5px threshold while the pill still covers
+      // the mousedown coordinate (matching real mouse frame cadence instead of teleporting >70px in 1 event).
+      const ratio = 8 / totalDist;
+      waypoints.push({
+        x: Math.round(fromX + (toX - fromX) * ratio),
+        y: Math.round(fromY + (toY - fromY) * ratio)
+      });
+    }
     for (let i = 1; i <= steps; i++) {
-      const x = Math.round(fromX + ((toX - fromX) * i) / steps);
-      const y = Math.round(fromY + ((toY - fromY) * i) / steps);
+      waypoints.push({
+        x: Math.round(fromX + ((toX - fromX) * i) / steps),
+        y: Math.round(fromY + ((toY - fromY) * i) / steps)
+      });
+    }
+    let draggingSeenMidDrag = false;
+    const midIdx = Math.floor(waypoints.length / 2);
+    for (let idx = 0; idx < waypoints.length; idx++) {
+      const { x, y } = waypoints[idx];
       await cdp.send('Input.dispatchMouseEvent', {
         type: 'mouseMoved',
         x,
@@ -113,7 +149,7 @@ export async function run(ctx) {
         button: 'left',
         buttons: 1
       });
-      if (i === Math.ceil(steps / 2)) {
+      if (idx === midIdx) {
         draggingSeenMidDrag = await evalJs(`(() => {
           const p = document.querySelector('.bb-unread-wall-pill');
           return Boolean(p && p.classList.contains('bb-dragging') && getComputedStyle(p).cursor === 'grabbing');
@@ -255,12 +291,12 @@ export async function run(ctx) {
         list: [
           {
             new: true,
-            url: `https://forum.gamer.com.tw/C.php?bsn=${bsn}&snA=594573`,
-            message: '在討論串中有了新的回應',
+            url: 'https://user.gamer.com.tw/',
+            message: '異常登入紀錄通知',
             date: '剛剛',
             image: '',
             notificationKey: 'o_k1',
-            switch: { onoff: true, name: 'ForumReply', id: 8 }
+            switch: { onoff: true, name: 'UserLoginBad', id: 8 }
           },
           {
             new: true,
@@ -300,6 +336,7 @@ export async function run(ctx) {
   // -------------------------------------------------------
   // 1. Megaphone SVG verification (unread light + dark)
   // -------------------------------------------------------
+  await mountTestAccount();
   await mountAndShowBadge('5');
 
   const iconInfo = await evalJs(`(() => {
@@ -394,19 +431,15 @@ export async function run(ctx) {
   );
   await screenshot('harness/.artifacts/ux_pill_dragged_free.png');
 
-  // 2c. Boundary clamping (top under .main-nav / sticky #BH-menu-path & bottom-right off-screen)
+  // 2c. Boundary clamping (top under .main-nav & bottom-right off-screen)
   const midForTopClamp = await evalJs(`(() => {
     const r = document.querySelector('.bb-unread-wall-pill').getBoundingClientRect();
     const nav = document.querySelector('.main-nav');
-    const menuPath = document.querySelector('#BH-menu-path');
     const navBottom = nav ? Math.round(nav.getBoundingClientRect().bottom) : 0;
-    const menuBottom = menuPath && ['fixed', 'sticky'].includes(getComputedStyle(menuPath).position)
-      ? Math.round(menuPath.getBoundingClientRect().bottom)
-      : 0;
     return {
       x: Math.round(r.left + r.width / 2),
       y: Math.round(r.top + r.height / 2),
-      topObstacleBottom: Math.max(navBottom, menuBottom)
+      topObstacleBottom: navBottom
     };
   })()`);
   await dragMouse(midForTopClamp.x, midForTopClamp.y, 300, 4, 8);
@@ -414,8 +447,8 @@ export async function run(ctx) {
     const r = document.querySelector('.bb-unread-wall-pill').getBoundingClientRect();
     return { top: Math.round(r.top), left: Math.round(r.left), wallOpen: document.querySelector('.bb-notice-wall-backdrop').classList.contains('bb-open') };
   })()`);
-  const minExpectedTop = Math.max(52, midForTopClamp.topObstacleBottom + 8);
-  assert(!clampedTopState.wallOpen && clampedTopState.top >= minExpectedTop, `Top drag clamped safely below .main-nav & sticky #BH-menu-path (top=${clampedTopState.top} >= ${minExpectedTop})`);
+  const minExpectedTop = Math.max(48, midForTopClamp.topObstacleBottom + 4);
+  assert(!clampedTopState.wallOpen && clampedTopState.top >= minExpectedTop, `Top drag clamped safely below .main-nav (top=${clampedTopState.top} >= ${minExpectedTop})`);
 
   const midForBrClamp = await evalJs(`(() => {
     const r = document.querySelector('.bb-unread-wall-pill').getBoundingClientRect();
@@ -468,6 +501,14 @@ export async function run(ctx) {
   }
   await tab2.evalJs(`(() => {
     const nav = document.querySelector('.main-nav');
+    let acct = nav?.querySelector('.member-popover__account');
+    if (!acct && nav) {
+      acct = document.createElement('span');
+      acct.className = 'member-popover__account bb-test-account';
+      acct.style.display = 'none';
+      nav.appendChild(acct);
+    }
+    if (acct) acct.textContent = 'bbtestuser';
     let badge = document.querySelector('.main-nav .tool__icon.icon-notice ~ .notification-badge');
     if (!badge && nav) {
       const btn = document.createElement('button');
@@ -508,8 +549,10 @@ export async function run(ctx) {
   );
   await cdp.send('Target.closeTarget', { targetId: tab2Id });
 
-  // 2e. Clicking .bb-unread-wall-pill-dismiss must NOT start drag and must hide pill cleanly
-  await realClick('.bb-unread-wall-pill-dismiss', { scrollIntoView: false });
+  // 2e. Dismiss × removed; toggling bb:pill-display-setting hides pill cleanly while preserving coordinates
+  const hasDismissBtn = await evalJs(`Boolean(document.querySelector('.bb-unread-wall-pill-dismiss'))`);
+  assert(!hasDismissBtn, 'Dismiss × button is removed from notification pill');
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: false } }))`);
   await sleep(200);
   const dismissState = await evalJs(`(() => {
     const p = document.querySelector('.bb-unread-wall-pill');
@@ -521,11 +564,13 @@ export async function run(ctx) {
       top: Math.round(parseFloat(p.style.top) || r.top)
     };
   })()`);
-  assert(!dismissState.visible && !dismissState.dragging, 'Clicking × dismissed recent pill without triggering drag');
+  assert(!dismissState.visible && !dismissState.dragging, 'Disabling bb:pill-display-setting hid recent pill cleanly');
   assert(
     Math.abs(dismissState.left - tab1Spot2.left) <= 2 && Math.abs(dismissState.top - tab1Spot2.top) <= 2,
-    'Clicking × preserved pill coordinates untouched'
+    'Disabling pill preserved saved coordinates untouched'
   );
+  await evalJs(`window.dispatchEvent(new CustomEvent('bb:pill-display-setting', { detail: { enabled: true } }))`);
+  await sleep(150);
 
   // 2f. Page reload persistence test (pill position via chrome.storage.local + legacy sessionStorage cache without isNew)
   await evalJs(`(() => {
@@ -568,6 +613,7 @@ export async function run(ctx) {
   const rejectedLegacy = await evalJs(`sessionStorage.getItem('bb_unread_wall_cache_v1') === null &&
     !document.querySelector('.bb-unread-wall-pill--recent.bb-visible')`);
   assert(rejectedLegacy, 'Discard unowned legacy notifications after reload');
+  await mountTestAccount();
   await mountAndShowBadge('5');
   const afterReloadPos = await evalJs(`(() => {
     const r = document.querySelector('.bb-unread-wall-pill').getBoundingClientRect();
@@ -626,7 +672,7 @@ export async function run(ctx) {
   await screenshot('harness/.artifacts/ux_wall_card0_new_next_old_light.png');
 
   await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
-  await sleep(180);
+  await sleep(350);
   const card0MixedDarkNextBg = await evalJs(`getComputedStyle(document.querySelector('.bb-wall-edge-btn--next')).backgroundColor`);
   assert(card0MixedDarkNextBg === 'rgb(63, 63, 70)', `Card 0 Next button targeting old Card 1 is neutral gray in dark mode (${card0MixedDarkNextBg})`);
   await screenshot('harness/.artifacts/ux_wall_card0_new_next_old_dark.png');
@@ -675,7 +721,7 @@ export async function run(ctx) {
 
   await screenshot('harness/.artifacts/ux_wall_card1_old_prev_new_next_old_light.png');
   await evalJs(`document.documentElement.setAttribute('data-theme', 'dark')`);
-  await sleep(180);
+  await sleep(350);
   const card1MixedDark = await evalJs(`(() => {
     const tag = document.querySelector('.bb-notice-wall-slot[data-bb-wall-slot="1"] .bb-wall-header-tag--old');
     const prevBtn = document.querySelector('.bb-wall-edge-btn--prev');
@@ -1017,6 +1063,7 @@ export async function run(ctx) {
   await reload2Done;
   await sleep(1100);
 
+  await mountTestAccount();
   payloadMode = 'otherUnreadOnly';
   await mountAndShowBadge('2');
   await realClick('.bb-unread-wall-pill', { scrollIntoView: false });

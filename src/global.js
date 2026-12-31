@@ -89,13 +89,14 @@
     if (boardsDialogController) return boardsDialogController;
     if (!document.body) return null;
 
+    const modal = globalThis.BetterBahaModal;
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-boards-dialog-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-boards-dialog-backdrop';
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-label', '我的看板');
     backdrop.innerHTML = `
-      <div class="bb-boards-dialog-card">
+      <div class="bb-modal-surface bb-boards-dialog-card">
         <div class="bb-boards-dialog-header">
           <div class="bb-boards-dialog-title">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -203,20 +204,26 @@
       cachedFavorites = extractBoardsFromSidebar('.main-sidebar__left .favoriteBoard');
       searchInput.value = '';
       renderBoards('');
-      backdrop.classList.add('bb-open');
+      if (modal) {
+        modal.openBackdrop(backdrop, { focusEl: searchInput });
+      } else {
+        backdrop.classList.add('bb-open');
+        requestAnimationFrame(() => searchInput.focus());
+      }
       document.querySelector('#bbBoardsNavBtn .bb-boards-nav-icon')?.classList.add('is-active');
-      requestAnimationFrame(() => {
-        searchInput.focus();
-      });
     }
 
     function close() {
-      backdrop.classList.remove('bb-open');
+      if (modal) {
+        modal.closeBackdrop(backdrop);
+      } else {
+        backdrop.classList.remove('bb-open');
+      }
       document.querySelector('#bbBoardsNavBtn .bb-boards-nav-icon')?.classList.remove('is-active');
     }
 
     function isOpen() {
-      return backdrop.classList.contains('bb-open');
+      return modal ? modal.isBackdropOpen(backdrop) : backdrop.classList.contains('bb-open');
     }
 
     closeBtn.addEventListener('click', (e) => {
@@ -224,37 +231,19 @@
       close();
     });
 
-    let mousedownOnBackdrop = false;
-    backdrop.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      mousedownOnBackdrop = e.target === backdrop;
-    });
-    backdrop.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (mousedownOnBackdrop && e.target === backdrop) {
-        close();
-      }
-      mousedownOnBackdrop = false;
-    });
-
-    backdrop.addEventListener(
-      'wheel',
-      (e) => {
-        const cs = getComputedStyle(bodyEl);
-        const scrollable =
-          bodyEl.contains(e.target) &&
-          (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
-          bodyEl.scrollHeight > bodyEl.clientHeight + 1;
-        if (scrollable) {
-          const atTop = bodyEl.scrollTop <= 0 && e.deltaY < 0;
-          const atBottom = bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 1 && e.deltaY > 0;
-          if (atTop || atBottom) e.preventDefault();
-          return;
+    if (modal) {
+      modal.bindBackdropDismiss(backdrop, close);
+      modal.attachWheelLock(backdrop);
+      modal.registerEscape({
+        el: backdrop,
+        priority: 956,
+        isOpen,
+        onEscape: () => {
+          close();
+          return true;
         }
-        e.preventDefault();
-      },
-      { passive: false }
-    );
+      });
+    }
 
     searchInput.addEventListener('input', () => {
       renderBoards(searchInput.value);
@@ -263,12 +252,6 @@
     bodyEl.addEventListener('click', (e) => {
       const link = e.target.closest('a.bb-board-item');
       if (link) {
-        close();
-      }
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && isOpen()) {
         close();
       }
     });
@@ -1338,13 +1321,14 @@
     const BLK_CORE = globalThis.BahaBlacklistCore;
     if (!BLK_CORE) return null;
 
+    const modal = globalThis.BetterBahaModal;
     const backdrop = document.createElement('div');
-    backdrop.className = 'bb-blk-list-backdrop';
+    backdrop.className = 'bb-modal-backdrop bb-blk-list-backdrop';
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-label', '已偵測到的黑名單');
     backdrop.innerHTML = `
-      <div class="bb-blk-list-card">
+      <div class="bb-modal-surface bb-blk-list-card">
         <div class="bb-blk-list-header">
           <div class="bb-blk-list-title">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1497,44 +1481,48 @@
     }
 
     function isOpen() {
-      return backdrop.classList.contains('bb-open');
+      return modal ? modal.isBackdropOpen(backdrop) : backdrop.classList.contains('bb-open');
     }
 
     function close() {
-      backdrop.classList.remove('bb-open');
+      if (modal) {
+        modal.closeBackdrop(backdrop);
+      } else {
+        backdrop.classList.remove('bb-open');
+      }
     }
 
     function open() {
       closeBoardsDialogIfOpen();
       searchInput.value = '';
       refreshOwner();
-      backdrop.classList.add('bb-open');
       renderList();
       bodyEl.scrollTop = 0;
-      if (!searchWrap.hidden) requestAnimationFrame(() => searchInput.focus());
+      if (modal) {
+        modal.openBackdrop(backdrop, {
+          focusEl: () => (!searchWrap.hidden ? searchInput : null)
+        });
+      } else {
+        backdrop.classList.add('bb-open');
+        if (!searchWrap.hidden) requestAnimationFrame(() => searchInput.focus());
+      }
     }
 
     searchInput.addEventListener('input', renderList);
 
-    let mousedownOnBackdrop = false;
-    backdrop.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      mousedownOnBackdrop = e.target === backdrop;
-    });
-    backdrop.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (mousedownOnBackdrop && e.target === backdrop) close();
-      mousedownOnBackdrop = false;
-    });
-    backdrop.addEventListener(
-      'wheel',
-      (e) => {
-        if (!bodyEl.contains(e.target)) {
-          e.preventDefault();
+    if (modal) {
+      modal.bindBackdropDismiss(backdrop, close);
+      modal.attachWheelLock(backdrop);
+      modal.registerEscape({
+        el: backdrop,
+        priority: 992,
+        isOpen,
+        onEscape: () => {
+          close();
+          return true;
         }
-      },
-      { passive: false }
-    );
+      });
+    }
 
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1543,12 +1531,6 @@
     doneBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       close();
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && isOpen()) {
-        close();
-      }
     });
 
     const refreshOwner = BLK_CORE.watchPageCache((uid, next) => {

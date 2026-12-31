@@ -19,12 +19,15 @@ section.c-section.bb-reply-modal {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background: rgba(0, 0, 0, 0.58) !important;
-  backdrop-filter: blur(2px);
+  background: var(--bb-modal-backdrop-bg, rgba(0, 0, 0, 0.58)) !important;
+  backdrop-filter: blur(var(--bb-modal-backdrop-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--bb-modal-backdrop-blur, 4px));
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.16s ease, visibility 0.16s ease;
+  transition:
+    opacity var(--bb-modal-backdrop-duration, 0.16s) ease,
+    visibility var(--bb-modal-backdrop-duration, 0.16s) ease;
 }
 
 section.c-section.bb-reply-modal.bb-open {
@@ -47,8 +50,8 @@ section.c-section.bb-reply-modal > .c-section__main.c-quick-reply {
   border: 1px solid rgba(0, 0, 0, 0.12) !important;
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35) !important;
   overflow: visible !important;
-  transform: translateY(10px) scale(0.98);
-  transition: transform 0.18s ease;
+  transform: var(--bb-modal-surface-enter-transform, translateY(10px) scale(0.985));
+  transition: transform var(--bb-modal-surface-duration, 0.18s) ease;
 }
 
 html[data-theme="dark"] section.c-section.bb-reply-modal > .c-section__main.c-quick-reply {
@@ -141,8 +144,26 @@ section.c-section.bb-reply-modal textarea#source.main-editor {
 /* Keep Bahamut's floating editor panels above our modal */
 body.bb-reply-modal-open #fe_balloon_toolbar,
 body.bb-reply-modal-open #fe_emoticon,
-body.bb-reply-modal-open #fe_color_picker {
+body.bb-reply-modal-open #fe_color_picker,
+body.bb-reply-modal-open #_bhrteTableContextMenu {
   z-index: 960 !important;
+}
+
+body.bb-reply-modal-open #_bhrteTableSubContextMenu {
+  z-index: 961 !important;
+}
+
+body.bb-reply-modal-open div.bahaRte_popup,
+body.bb-reply-modal-open #editorResizerHoverDiv {
+  z-index: 962 !important;
+}
+
+body.bb-reply-modal-open #bhrte_tipmask {
+  z-index: 963 !important;
+}
+
+body.bb-reply-modal-open #bhrte_tip {
+  z-index: 964 !important;
 }
 
 /* Right-side quicktool buttons ("回文" primary + "看我的文" + "監看此串") */
@@ -1101,11 +1122,13 @@ html {
 
 /* =========================================================
  * Sticky Header Behind #BH-menu-path (Preserve Native Scroll-Up/Down Behavior)
- * Moves .c-fixed-header--scroll into #BH-menu-path's 40px slot at z-index: 89
- * (right behind #BH-menu-path's z-index: 90), so:
- * - At top (scrollY < 44): hidden, never covers the top ad banner.
+ * Positions .c-fixed-header--scroll as position: fixed at #BH-menu-path's exact
+ * 40px viewport slot (z-index: 89, right behind #BH-menu-path's z-index: 90), so:
+ * - At top (scrollY === 0): hidden, never covers the top ad banner.
  * - Scroll down: #BH-menu-path natively slides up -> reveals thread title bar in-place.
  * - Scroll up: #BH-menu-path natively slides back down over the title bar.
+ * - Drag-selecting the title text NEVER triggers Blink's position:sticky selection
+ *   autoscroll-to-top bug or accidentally selects the tucked #BH-menu-path bar.
  * ========================================================= */
 .c-fixed-header--scroll:not(.bb-header-slot) > .c-menu:not(.is-scroll) {
   visibility: hidden !important;
@@ -1119,18 +1142,26 @@ html {
   margin-bottom: 0 !important;
 }
 
+/* Prevent tucked/sticky secondary nav from being accidentally selected when dragging across title */
+#BH-menu-path.fixed {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
 .c-fixed-header--scroll.bb-header-slot {
-  position: sticky !important;
-  top: 44px !important;
-  margin-top: -40px !important;
-  /* Must stay 0px (matching native forum.css) because forum_c.js dockedTitle() toggles
-   * display: block/none at scrollY === 0; any non-zero net height causes a 10px layout jump. */
+  position: fixed !important;
+  top: var(--bb-header-slot-top, 44px) !important;
+  left: var(--bb-header-slot-left, 0px) !important;
+  width: var(--bb-header-slot-width, 100%) !important;
+  margin-top: 0 !important;
   margin-bottom: 0 !important;
   height: 40px !important;
   z-index: 89 !important;
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
 
 .c-fixed-header--scroll.bb-header-slot.bb-show {
@@ -1142,6 +1173,12 @@ html {
 .c-fixed-header--scroll.bb-header-slot .c-menu {
   height: 40px !important;
   margin: 0 !important;
+}
+
+.c-fixed-header--scroll.bb-header-slot .c-menu__scrolldown .title {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  cursor: text;
 }
 
 /* =========================================================
@@ -1477,6 +1514,19 @@ html[data-theme="dark"] .main-container__center .c-article__content a.photoswipe
   object-fit: contain !important;
   margin: 0 !important;
   border-radius: 0 !important;
+}
+
+/* Prevent inline-block .is-spoiler-text wrapping a fixed-frame photoswipe image from
+ * collapsing to ~7px wide before lazyload resolves, and keep margin aligned on reveal.
+ * Note: keep all :has() top-level (CSS forbids nested :has()). */
+.main-container__center .c-article__content .is-spoiler-text:has(a.photoswipe-image):not(:has(img[src*="im.bahamut.com.tw/sticker/"])):not(:has(img[data-src*="im.bahamut.com.tw/sticker/"])):not(:has(img[src*="/editor/emotion/"])) {
+  width: 100%;
+  max-width: 640px;
+  margin: 10px 0;
+}
+
+.main-container__center .c-article__content .is-spoiler-text a.photoswipe-image:not(:has(> img[src*="im.bahamut.com.tw/sticker/"])):not(:has(> img[data-src*="im.bahamut.com.tw/sticker/"])):not(:has(> img[src*="/editor/emotion/"])) {
+  margin: 0 !important;
 }
 
 .bb-x-card-body-wrap .c-post__body__buttonbar {

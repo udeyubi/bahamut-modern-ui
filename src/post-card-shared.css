@@ -1297,27 +1297,14 @@ html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-
   color: #0b1619;
 }
 
-/* Moderator Full-List Dialog (opened when > 6 moderators) */
+/* Moderator Full-List Dialog (opened when > 6 moderators)
+ * Better Baha z-index hierarchy (kept under Bahamut Dialogify 1000 / PhotoSwipe 1500 / Tippy 9999):
+ *   900–940 pills/popovers | 950–956 modals | 960 mod dialog & editor popups (960–964)
+ *   970 @mention | 975 sticker wheel | 980 asset drawer | 985–988 uploader | 990 rename | 992 blacklist dialog
+ */
 .bb-mod-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  z-index: 960;
   padding: 20px;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(4px);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.16s ease, visibility 0.16s ease;
-}
-
-.bb-mod-dialog-backdrop.bb-open {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
 }
 
 .bb-mod-dialog {
@@ -1331,8 +1318,6 @@ html[data-theme="dark"] #BH-slave .FM-rbox14 > .FM-rbox14-master.bb-mod-bar .bb-
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
   overflow: hidden;
   color: #18181b;
-  transform: translateY(10px) scale(0.985);
-  transition: transform 0.18s ease;
 }
 
 html[data-theme="dark"] .bb-mod-dialog {
@@ -1340,10 +1325,6 @@ html[data-theme="dark"] .bb-mod-dialog {
   border-color: #36363b;
   box-shadow: 0 24px 68px rgba(0, 0, 0, 0.75);
   color: #f4f4f5;
-}
-
-.bb-mod-dialog-backdrop.bb-open .bb-mod-dialog {
-  transform: translateY(0) scale(1);
 }
 
 .bb-mod-dialog-head {
@@ -1480,4 +1461,35 @@ html[data-theme="dark"] .bb-mod-dialog-item img {
 
 html[data-theme="dark"] .bb-mod-dialog-ext {
   color: #9ea0a8;
+}
+
+/* =========================================================
+ * Comment @Mention Autocomplete Popover (.tag-list)
+ * Bahamut's forum_c.js mounts this Tippy on document.body with
+ * inline zIndex: 2, causing it to fall behind frosted cards
+ * (:focus-within z-index: 5), floating pills (900-905), and
+ * quick-preview / notification-wall dialogs (955).
+ * Elevate above quick-preview (955) while staying below sticker
+ * wheel (9800), native Tippy menus (9999), and drawers (10008+).
+ * ========================================================= */
+[data-tippy-root]:has(.tag-list) {
+  z-index: 970 !important;
+}
+
+/* =========================================================
+ * Bahamut Spoiler Image Containment (.is-spoiler-text:has(img))
+ * Native forum-spoiler.css omits `position: relative` and relies on
+ * Forum.C.bindSpoilerEvent() running once on initial page load.
+ * Dynamically hydrated posts (autopager, quick-reply auto-load,
+ * thread watcher, quick preview / notification wall) otherwise let
+ * ::after (100% x 100%) expand over the entire post card or preview pane.
+ * ========================================================= */
+.c-article__content .is-spoiler-text:has(img) {
+  position: relative !important;
+  max-width: 100%;
+}
+
+.bb-x-card-body-wrap .c-article__content .is-spoiler-text:has(img) img,
+.bb-notice-dialog-body .bb-x-left .c-article__content .is-spoiler-text:has(img) img {
+  margin: 0 !important;
 }

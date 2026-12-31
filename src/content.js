@@ -23,6 +23,7 @@
     buildSmallAvatarUrl,
     renderTwitterPost,
     attachModalWheelLock,
+    blurExternalInputOnModalOpen,
     readCachedBooleanSetting,
     writeCachedBooleanSetting,
     readBooleanSetting,
@@ -715,10 +716,13 @@
       }
     }
 
+    const modal = globalThis.BetterBahaModal;
     let focusRetryTimer = null;
 
     function openModal() {
+      blurExternalInputOnModalOpen?.(replySection);
       replySection.classList.add('bb-open');
+      replyEscHandle?.markOpened();
       document.body.classList.add('bb-reply-modal-open');
       bindIframeControls();
       slideToSendCtrl?.syncCooldown();
@@ -761,21 +765,40 @@
 
     header.querySelector('.bb-modal-close').addEventListener('click', closeModal);
 
-    replySection.addEventListener('mousedown', (e) => {
-      if (e.target === replySection) {
+    if (modal) {
+      modal.bindBackdropDismiss(replySection, closeModal, { stopPropagation: false });
+    } else {
+      replySection.addEventListener('mousedown', (e) => {
+        if (e.target === replySection) {
+          closeModal();
+        }
+      });
+    }
+
+    const replyEscHandle = modal?.registerEscape({
+      el: replySection,
+      priority: 950,
+      isOpen: () => replySection.classList.contains('bb-open'),
+      onEscape: () => {
+        if (slideToSendCtrl?.cancelConfirm()) {
+          return true;
+        }
         closeModal();
+        return true;
       }
     });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
-        if (slideToSendCtrl?.cancelConfirm()) {
-          e.preventDefault();
-          return;
+    if (!modal) {
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
+          if (slideToSendCtrl?.cancelConfirm()) {
+            e.preventDefault();
+            return;
+          }
+          closeModal();
         }
-        closeModal();
-      }
-    });
+      });
+    }
 
     const iframe = quickReply.querySelector('iframe#editor');
     const bindIframeControls = () => {
@@ -793,8 +816,12 @@
         if (!doc._bbEscBound) {
           doc._bbEscBound = true;
           doc.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && replySection.classList.contains('bb-open')) {
-              closeModal();
+            if (e.key === 'Escape') {
+              if (modal) {
+                modal.handleEscape(e);
+              } else if (replySection.classList.contains('bb-open')) {
+                closeModal();
+              }
             }
           });
         }
@@ -2063,9 +2090,21 @@
         popover.style.top = `${top}px`;
       }
 
+      const watchModal = globalThis.BetterBahaModal;
+      const watchEscHandle = watchModal?.registerEscape({
+        el: popover,
+        priority: 940,
+        isOpen: () => popover.classList.contains('bb-open'),
+        onEscape: () => {
+          closePopover();
+          return true;
+        }
+      });
+
       function openPopover() {
         positionPopover();
         popover.classList.add('bb-open');
+        watchEscHandle?.markOpened();
       }
 
       function closePopover() {
@@ -2124,11 +2163,13 @@
         }
       });
 
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && popover.classList.contains('bb-open')) {
-          closePopover();
-        }
-      });
+      if (!watchModal) {
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && popover.classList.contains('bb-open')) {
+            closePopover();
+          }
+        });
+      }
 
       window.addEventListener('pagehide', stopWatchTimer);
 
@@ -2161,22 +2202,54 @@
     if (!menuPath || !fixedHeader || fixedHeader.classList.contains('bb-header-slot')) return;
 
     // Move .c-fixed-header--scroll right after #BH-menu-path (above #bh-banner)
-    // so it shares the exact same 40px slot at top:44px and never waits below or covers the ad.
+    // and lock it via position: fixed aligned to #BH-menu-path's exact viewport slot
+    // (avoiding Blink's position:sticky selection-autoscroll-to-top bug when highlighting title text).
     menuPath.insertAdjacentElement('afterend', fixedHeader);
     fixedHeader.classList.add('bb-header-slot');
 
     const cMenu = fixedHeader.querySelector('.c-menu');
+    const mainNav = document.querySelector('.main-nav');
+    const mainCol = menuPath.closest('.main-container__main');
+    const sidebar = document.querySelector('.main-sidebar__left');
+
+    function syncSlotGeometry() {
+      const refRect = menuPath.getBoundingClientRect();
+      const fallbackRect = mainCol ? mainCol.getBoundingClientRect() : null;
+      const rect = refRect.width > 0 ? refRect : fallbackRect;
+      if (rect && rect.width > 0) {
+        fixedHeader.style.setProperty('--bb-header-slot-left', `${rect.left}px`);
+        fixedHeader.style.setProperty('--bb-header-slot-width', `${rect.width}px`);
+      }
+      const navHeight = mainNav ? Math.round(mainNav.getBoundingClientRect().height) : 44;
+      if (navHeight > 0) {
+        fixedHeader.style.setProperty('--bb-header-slot-top', `${navHeight}px`);
+      }
+    }
 
     function updateSwap() {
       const scrolledPastTop = window.scrollY > 0;
+      if (scrolledPastTop) {
+        syncSlotGeometry();
+      }
       fixedHeader.classList.toggle('bb-show', scrolledPastTop);
       if (cMenu) {
         cMenu.classList.toggle('is-scroll', scrolledPastTop);
       }
     }
 
+    syncSlotGeometry();
     updateSwap();
     window.addEventListener('scroll', updateSwap, { passive: true });
+    window.addEventListener('resize', syncSlotGeometry, { passive: true });
+
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(syncSlotGeometry);
+      ro.observe(menuPath);
+      if (mainCol) ro.observe(mainCol);
+    }
+    if (sidebar) {
+      sidebar.addEventListener('transitionend', syncSlotGeometry);
+    }
   }
 
   function isScrollablePinTarget(el) {
