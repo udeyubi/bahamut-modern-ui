@@ -44,5 +44,5 @@
 }
 
 .bb-modal-backdrop.bb-open .bb-modal-surface {
-  transform: translateY(0) scale(1);
+  transform: none;
 }

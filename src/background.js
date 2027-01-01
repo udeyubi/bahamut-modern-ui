@@ -128,7 +128,7 @@ const CONTENT_SCRIPTS = [
       'https://forum.gamer.com.tw/C.php*',
       'https://forum.gamer.com.tw/Co.php*'
     ],
-    js: ['src/post-card-shared.js', 'src/content.js'],
+    js: ['src/post-card-shared.js', 'src/cache-recovery-410.js', 'src/content.js'],
     runAt: 'document_end'
   },
   {

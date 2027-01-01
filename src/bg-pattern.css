@@ -137,52 +137,80 @@ html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .BH-pagebtn
   background-color: rgba(28, 28, 31, var(--bb-card-alpha, 0.78)) !important;
 }
 
-/* --- C.php / Co.php: Post Cards, Comments & Popular --- */
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) > .c-section__main.c-post,
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center .c-section__main.popular {
+/* --- C.php / Co.php: Post Cards, Comments & Popular (strictly scoped to .main-container__center) --- */
+/* Pre-hydration FOUC transition: keep translucent background without colliding with content.css ::before skeleton */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-x-card):not(.bb-reply-modal) > .c-section__main.c-post {
   background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-x-card):not(.bb-reply-modal) > .c-section__main.c-post {
+  background-color: rgba(28, 28, 31, var(--bb-card-alpha, 0.78)) !important;
+}
+
+/* Hydrated post cards & popular card: isolate frosted glass into a static ::before backing layer
+ * so animated GIFs / stickers inside .c-post never invalidate a BackdropFilter ancestor surface. */
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section.bb-x-card:not(.bb-reply-modal) > .c-section__main.c-post,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center .c-section__main.popular {
+  position: relative;
+  isolation: isolate;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section.bb-x-card:not(.bb-reply-modal) > .c-section__main.c-post::before,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center .c-section__main.popular::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 11px;
+  pointer-events: none;
+  background-color: rgba(255, 255, 255, var(--bb-card-alpha, 0.78));
   backdrop-filter: var(--bb-card-blur, none);
   -webkit-backdrop-filter: var(--bb-card-blur, none);
 }
 
-html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) > .c-section__main.c-post,
-html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center .c-section__main.popular {
-  background-color: rgba(28, 28, 31, var(--bb-card-alpha, 0.78)) !important;
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section.bb-x-card:not(.bb-reply-modal) > .c-section__main.c-post::before,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center .c-section__main.popular::before {
+  background-color: rgba(28, 28, 31, var(--bb-card-alpha, 0.78));
 }
 
 /* Keep comment footer subtly tinted instead of opaque solid block */
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer,
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer.c-reply {
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-post__footer,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-post__footer.c-reply {
   background-color: rgba(0, 0, 0, 0.03) !important;
 }
 
-html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer,
-html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-post__footer.c-reply {
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-post__footer,
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-post__footer.c-reply {
   background-color: rgba(0, 0, 0, 0.16) !important;
 }
 
 /* Replace Bahamut's opaque .c-reply__item:hover & .reply-input with subtle translucent tint */
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__item:hover {
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-reply__item:hover {
   background: rgba(17, 126, 150, 0.06) !important;
   border-radius: 6px;
 }
 
-html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__item:hover {
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-reply__item:hover {
   background: rgba(255, 255, 255, 0.06) !important;
   border-radius: 6px;
 }
 
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__editor .reply-input {
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-reply__editor .reply-input {
   background: rgba(255, 255, 255, 0.55) !important;
 }
 
-html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section:not(.bb-reply-modal) .c-reply__editor .reply-input {
+html[data-theme="dark"][data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section:not(.bb-reply-modal) .c-reply__editor .reply-input {
   background: rgba(0, 0, 0, 0.28) !important;
 }
 
 /* Elevate hovered/focused card so option menus & popovers never tuck behind sibling frosted cards */
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section.bb-x-card:hover,
-html[data-bb-bg-active="1"][data-bb-bg-glass="1"] section.c-section.bb-x-card:focus-within {
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section.bb-x-card:hover,
+html[data-bb-bg-active="1"][data-bb-bg-glass="1"] .main-container__center section.c-section.bb-x-card:focus-within {
   position: relative;
   z-index: 5;
 }

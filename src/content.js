@@ -3223,6 +3223,9 @@
   }
 
   function init() {
+    if (globalThis.BetterBahaCacheRecovery410?.maybeRecoverFrom410Cache?.()) {
+      return;
+    }
     const editReturn = initEditPostReturnAnchor();
     if (editReturn.redirectIfTargetMissing()) {
       return;

@@ -566,6 +566,32 @@ html[data-theme="dark"] .bb-x-special-banner .bb-x-postcount .postbp {
   vertical-align: text-bottom !important;
 }
 
+/* Promote animated/media images (GIF/WebP/stickers/attached photos) to independent GPU layers
+ * so frame ticks never invalidate ancestor card or split-pane raster surfaces. */
+.main-container__center .c-article__content img:not([src*="/editor/emotion/"]):not([src*="i2.bahamut.com.tw/"]):not([data-src*="/editor/emotion/"]):not([data-src*="i2.bahamut.com.tw/"]):not(.gamercard),
+.bb-notice-dialog-body .bb-x-left .c-article__content img:not([src*="/editor/emotion/"]):not([src*="i2.bahamut.com.tw/"]):not([data-src*="/editor/emotion/"]):not([data-src*="i2.bahamut.com.tw/"]):not(.gamercard),
+.main-container__center [id^="Commendlist_"] img:not(.gamercard):not([src*="/editor/emotion/"]):not([src*="i2.bahamut.com.tw/"]):not([data-src*="/editor/emotion/"]):not([data-src*="i2.bahamut.com.tw/"]),
+.bb-notice-dialog-body .bb-x-right [id^="Commendlist_"] img:not(.gamercard):not([src*="/editor/emotion/"]):not([src*="i2.bahamut.com.tw/"]):not([data-src*="/editor/emotion/"]):not([data-src*="i2.bahamut.com.tw/"]) {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* Paint-containment boundaries on non-emoticon photoswipe wrappers (non-inline display required) */
+.bb-notice-dialog-body .bb-x-left .c-article__content a.photoswipe-image:not(:has(> img[src*="/editor/emotion/"])):not(:has(> img[src*="i2.bahamut.com.tw/"])):not(:has(> img[data-src*="/editor/emotion/"])):not(:has(> img[data-src*="i2.bahamut.com.tw/"])) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  contain: paint;
+}
+
+.main-container__center [id^="Commendlist_"] a.photoswipe-image:not(:has(> img[src*="/editor/emotion/"])):not(:has(> img[src*="i2.bahamut.com.tw/"])):not(:has(> img[data-src*="/editor/emotion/"])):not(:has(> img[data-src*="i2.bahamut.com.tw/"])),
+.bb-notice-dialog-body .bb-x-right [id^="Commendlist_"] a.photoswipe-image:not(:has(> img[src*="/editor/emotion/"])):not(:has(> img[src*="i2.bahamut.com.tw/"])):not(:has(> img[data-src*="/editor/emotion/"])):not(:has(> img[data-src*="i2.bahamut.com.tw/"])) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  contain: paint;
+}
+
 /* Twitter / X embed loading skeleton (550px x 240px card with centered X logo) */
 .main-container__center .c-article__content blockquote.twitter-tweet,
 .bb-notice-dialog-body .bb-x-left .c-article__content blockquote.twitter-tweet {
@@ -722,6 +748,7 @@ html[data-theme="dark"] .bb-x-comments-header {
   margin: 4px 0 !important;
   border-radius: 8px !important;
   overflow: hidden !important;
+  contain: paint;
   background-color: #f2f3f5 !important;
   border: 1px solid rgba(0, 0, 0, 0.08) !important;
   box-sizing: border-box !important;

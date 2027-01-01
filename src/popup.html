@@ -209,15 +209,24 @@
                 <div class="bb-row-desc">新通知累積達此數量時播放一次提示音（1–99 則）</div>
               </label>
               <div class="bb-num-wrap">
-                <input
-                  type="number"
-                  class="bb-num-input"
-                  id="noticeSoundThresholdInput"
-                  min="1"
-                  max="99"
-                  step="1"
-                  value="1"
-                />
+                <div class="bb-stepper" data-stepper-for="noticeSoundThresholdInput">
+                  <button type="button" class="bb-stepper-btn" data-step="-1" aria-label="減少累積通知門檻">
+                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6h7" /></svg>
+                  </button>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    class="bb-num-input"
+                    id="noticeSoundThresholdInput"
+                    min="1"
+                    max="99"
+                    step="1"
+                    value="1"
+                  />
+                  <button type="button" class="bb-stepper-btn" data-step="1" aria-label="增加累積通知門檻">
+                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7" /></svg>
+                  </button>
+                </div>
                 <span class="bb-num-unit">則</span>
               </div>
             </div>
@@ -773,15 +782,24 @@
                 <div class="bb-row-desc">擴充「最近使用」貼圖上限（16–72 張，同步回寫原生前 16 張）</div>
               </label>
               <div class="bb-num-wrap">
-                <input
-                  type="number"
-                  class="bb-num-input"
-                  id="adRecentLimitInput"
-                  min="16"
-                  max="72"
-                  step="1"
-                  value="32"
-                />
+                <div class="bb-stepper" data-stepper-for="adRecentLimitInput">
+                  <button type="button" class="bb-stepper-btn" data-step="-1" aria-label="減少歷史貼圖張數上限">
+                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6h7" /></svg>
+                  </button>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    class="bb-num-input"
+                    id="adRecentLimitInput"
+                    min="16"
+                    max="72"
+                    step="1"
+                    value="32"
+                  />
+                  <button type="button" class="bb-stepper-btn" data-step="1" aria-label="增加歷史貼圖張數上限">
+                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7" /></svg>
+                  </button>
+                </div>
                 <span class="bb-num-unit">張</span>
               </div>
             </div>
