@@ -1214,6 +1214,14 @@
       if (pillPositionLoaded && !pillDragState) {
         applySavedPillPosition();
       }
+      if (wallOpen) {
+        if (slots.length > 0) {
+          applyWallTrackTransform(trackEl, activeIndex, { instant: true });
+        }
+        if (replyOpen && replySlots.length > 0) {
+          applyWallTrackTransform(replyTrackEl, replyActiveIndex, { instant: true });
+        }
+      }
     });
 
     pillBtn.addEventListener('dragstart', (e) => {
@@ -1370,6 +1378,36 @@
     const replyNextEdgeBtn = backdrop.querySelector('.bb-reply-edge-btn--next');
     const replyTopOverscrollEl = backdrop.querySelector('.bb-reply-overscroll--top');
     const replyBottomOverscrollEl = backdrop.querySelector('.bb-reply-overscroll--bottom');
+
+    function computeWallTrackOffsetPx(track, index) {
+      if (!track || index <= 0) return 0;
+      const firstSlot = track.querySelector('.bb-notice-wall-slot');
+      const slotH = firstSlot ? (firstSlot.offsetHeight || firstSlot.getBoundingClientRect().height) : 0;
+      const trackCs = getComputedStyle(track);
+      const gapPx = parseFloat(trackCs.rowGap || trackCs.gap) || 18;
+      let cardH = slotH;
+      if (!cardH || !Number.isFinite(cardH)) {
+        const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+        cardH = Math.round(Math.min(vh * 0.84, 800, vh - 48));
+      }
+      const stepPx = Math.round(cardH + gapPx);
+      return -Math.round(index * stepPx);
+    }
+
+    function applyWallTrackTransform(track, index, { instant = false } = {}) {
+      if (!track) return;
+      if (instant) {
+        track.classList.add('bb-wall-no-anim');
+      } else {
+        track.classList.remove('bb-wall-no-anim');
+      }
+      const offsetY = computeWallTrackOffsetPx(track, index);
+      track.style.transform = `translate3d(0, ${offsetY}px, 0)`;
+      if (instant) {
+        void track.offsetHeight;
+        track.classList.remove('bb-wall-no-anim');
+      }
+    }
 
     prevEdgeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2439,17 +2477,7 @@
 
       replyActiveIndex = nextIndex;
       clearReplyOverscrollFeedback();
-
-      if (instant) {
-        replyTrackEl.classList.add('bb-wall-no-anim');
-      } else {
-        replyTrackEl.classList.remove('bb-wall-no-anim');
-      }
-      replyTrackEl.style.transform = `translate3d(0, calc(${-replyActiveIndex} * (var(--bb-wall-card-h) + var(--bb-wall-gap))), 0)`;
-      if (instant) {
-        void replyTrackEl.offsetHeight;
-        replyTrackEl.classList.remove('bb-wall-no-anim');
-      }
+      applyWallTrackTransform(replyTrackEl, replyActiveIndex, { instant });
 
       replySlots.forEach((slot, idx) => {
         const isActive = idx === replyActiveIndex;
@@ -2789,17 +2817,7 @@
       if (historyIndex >= 0) cachedLastIndex = historyIndex;
       saveWallCache();
       clearOverscrollFeedback();
-
-      if (instant) {
-        trackEl.classList.add('bb-wall-no-anim');
-      } else {
-        trackEl.classList.remove('bb-wall-no-anim');
-      }
-      trackEl.style.transform = `translate3d(0, calc(${-activeIndex} * (var(--bb-wall-card-h) + var(--bb-wall-gap))), 0)`;
-      if (instant) {
-        void trackEl.offsetHeight;
-        trackEl.classList.remove('bb-wall-no-anim');
-      }
+      applyWallTrackTransform(trackEl, activeIndex, { instant });
 
       slots.forEach((slot, idx) => {
         const isActive = idx === activeIndex;

@@ -198,6 +198,8 @@ html[data-theme="dark"] .bb-notice-dialog-body.bb-multi-post section.c-section {
   margin: 0 !important;
   padding: 0 !important;
   background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border: none !important;
   box-shadow: none !important;
 }
@@ -212,6 +214,8 @@ html[data-theme="dark"] .bb-notice-dialog-body.bb-multi-post section.c-section {
   overscroll-behavior: contain;
   padding: 20px 24px;
   box-sizing: border-box;
+  background: #ffffff;
+  contain: paint;
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
 }
@@ -221,6 +225,7 @@ html[data-theme="dark"] .bb-notice-dialog-body.bb-multi-post section.c-section {
 }
 
 html[data-theme="dark"] .bb-notice-dialog-body .bb-x-left {
+  background: #1c1c1e;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
@@ -638,6 +643,7 @@ html[data-theme="dark"] .bb-unread-wall-pill:not(.bb-unread-wall-pill--recent) {
 .bb-notice-wall-backdrop {
   --bb-wall-card-w: min(1180px, calc(100vw - 48px));
   --bb-wall-card-h: min(84vh, 800px, calc(100vh - 48px));
+  --bb-wall-card-h: round(nearest, min(84vh, 800px, calc(100vh - 48px)), 1px);
   --bb-wall-gap: 18px;
   --bb-wall-peek-left: 60px;
   padding: 0;
@@ -781,6 +787,7 @@ html[data-theme="dark"] .bb-wall-left-peek-pill {
   align-items: center;
   gap: var(--bb-wall-gap);
   padding: calc(50vh - var(--bb-wall-card-h) / 2) 0;
+  padding: round(nearest, calc(50vh - var(--bb-wall-card-h) / 2), 1px) 0;
   box-sizing: border-box;
   will-change: transform;
   transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
@@ -825,7 +832,7 @@ html[data-theme="dark"] .bb-wall-left-peek-pill {
 
 .bb-notice-wall-backdrop.bb-open .bb-wall-card.bb-wall-card--active {
   opacity: 1;
-  transform: scale(1);
+  transform: none;
 }
 
 /* Header Inline Notification Tags (shared by single preview dialog & wall cards) */

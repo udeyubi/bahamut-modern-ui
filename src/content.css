@@ -61,7 +61,7 @@ html[data-theme="dark"] section.c-section.bb-reply-modal > .c-section__main.c-qu
 }
 
 section.c-section.bb-reply-modal.bb-open > .c-section__main.c-quick-reply {
-  transform: translateY(0) scale(1);
+  transform: none;
 }
 
 /* Modal Header */
@@ -1465,6 +1465,14 @@ html[data-theme="dark"] .bb-x-thread-thumb-btn:hover {
   padding-top: 36px;
 }
 
+/* Paint containment for main-page sticker photoswipe wrappers (overridden to flex for attached photos below) */
+.main-container__center .c-article__content a.photoswipe-image:not(:has(> img[src*="/editor/emotion/"])):not(:has(> img[src*="i2.bahamut.com.tw/"])):not(:has(> img[data-src*="/editor/emotion/"])):not(:has(> img[data-src*="i2.bahamut.com.tw/"])) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  contain: paint;
+}
+
 /* Fixed-height frame for article photos/GIFs (0px layout shift on lazy load; click opens full-res PhotoSwipe) */
 .main-container__center .c-article__content a.photoswipe-image:not(:has(> img[src*="im.bahamut.com.tw/sticker/"])):not(:has(> img[data-src*="im.bahamut.com.tw/sticker/"])):not(:has(> img[src*="/editor/emotion/"])) {
   display: flex !important;
@@ -1476,6 +1484,7 @@ html[data-theme="dark"] .bb-x-thread-thumb-btn:hover {
   margin: 10px 0 !important;
   border-radius: 12px !important;
   overflow: hidden !important;
+  contain: paint;
   background-color: #f2f3f5 !important;
   border: 1px solid rgba(0, 0, 0, 0.08) !important;
   box-sizing: border-box !important;
