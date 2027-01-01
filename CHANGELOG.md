@@ -4,6 +4,17 @@
 
 ---
 
+## v1.1.2
+
+### 問題修復與介面優化
+- **巴哈姆特 HTTP 410 快取鎖死自動修復與通知預覽防快取**：
+  - 針對巴哈源站對高流量巨型串（如 `&last=1`）偶發誤回無 `Cache-Control` 卻帶 2023 年 `Last-Modified` 之 `HTTP 410 Gone`，導致 Chromium 啟發式快取鎖死並持續跳出「此文章/討論串不存在或已被刪除」的問題：新增 `src/cache-recovery-410.js`（由現有 `bb-content-js` 載入，不新增權限），於 `C.php`／`Co.php` 初始化最早期精準偵測 410 系統訊息頁，自動以 `fetch(urlWithoutHash, { credentials: 'include', cache: 'reload' })` 繞過並洗掉被毒化的本地磁碟快取；確認源站已恢復 200 正常頁後立即重載救回並保留 `#down` 等錨點，若確實已刪除（仍回 410）或網路異常則靜默保留原提示框與「確定」按鈕，並內建 `sessionStorage` 20 秒冷卻鎖防無窮重載迴圈。
+  - 同步於 `src/notice-preview.js` 的單樓預覽、未讀動態牆與回覆牆 `last=1` 三處抓取補上 `cache: 'no-store'`，避免通知預覽與動態牆踩到 410 快取鎖死。
+- **控制面板數字設定重構為客製化深／淺色步進器（`.bb-stepper`）**：
+  - 將「歷史貼圖張數上限」與「累積通知門檻」兩處 `<input type="number">` 改為對齊面板風格的 `[ −  數字  + ]` 客製步進器，隱藏瀏覽器原生上下箭頭並於 `src/popup.css` 補齊亮／暗色 `color-scheme`（同步改善深色捲軸外觀）；支援點擊微調、長按連續加減（放開才單次寫入 `chrome.storage.sync`）、直接輸入與達上下限自動鎖定按鈕。
+
+---
+
 ## v1.1.1
 
 ### 問題修復與層級收斂
