@@ -7,6 +7,11 @@
 ## v1.1.2
 
 ### 問題修復與介面優化
+- **修復高解析度 GIF 在快速預覽與毛玻璃主文卡片造成整個版面／主文閃爍**：
+  - 修正 `src/bg-pattern.css` 卡片／留言毛玻璃規則滲透至快速預覽、通知牆與回覆牆（`.bb-notice-dialog-body`），限定於 `.main-container__center` 並於 `src/notice-preview.css` 加上 `backdrop-filter: none !important` 雙保險，徹底消除三層巢狀 `backdrop-filter`。
+  - 將主頁毛玻璃卡片（`.bb-x-card > .c-section__main.c-post`、`.c-section__main.popular`）的 `backdrop-filter` 與半透明底色抽離至獨立 `::before` 偽元素（避開未水合 FOUC skeleton），使 GIF 換幀不再重繪整張毛玻璃卡片。
+  - 為文章與留言附圖／動圖（排除小表情符號與頭像）獨立建立 GPU 合成層（`transform: translateZ(0); backface-visibility: hidden`）並於 `a.photoswipe-image` 加上 `contain: paint`，同時補齊預覽左欄 `.bb-x-left` 實色背景（淺 `#ffffff`／暗 `#1c1c1e`）與 `contain: paint`。
+  - 釋放所有彈窗與動態牆開啟完成態殘留的 `transform` 合成層（`transform: none`），並將動態牆／回覆牆軌道 `translate3d` 與卡片高度取整數像素（同步支援視窗 `resize` 重算），消除 `dpr=1.25` 分數像素閃動。
 - **巴哈姆特 HTTP 410 快取鎖死自動修復與通知預覽防快取**：
   - 針對巴哈源站對高流量巨型串（如 `&last=1`）偶發誤回無 `Cache-Control` 卻帶 2023 年 `Last-Modified` 之 `HTTP 410 Gone`，導致 Chromium 啟發式快取鎖死並持續跳出「此文章/討論串不存在或已被刪除」的問題：新增 `src/cache-recovery-410.js`（由現有 `bb-content-js` 載入，不新增權限），於 `C.php`／`Co.php` 初始化最早期精準偵測 410 系統訊息頁，自動以 `fetch(urlWithoutHash, { credentials: 'include', cache: 'reload' })` 繞過並洗掉被毒化的本地磁碟快取；確認源站已恢復 200 正常頁後立即重載救回並保留 `#down` 等錨點，若確實已刪除（仍回 410）或網路異常則靜默保留原提示框與「確定」按鈕，並內建 `sessionStorage` 20 秒冷卻鎖防無窮重載迴圈。
   - 同步於 `src/notice-preview.js` 的單樓預覽、未讀動態牆與回覆牆 `last=1` 三處抓取補上 `cache: 'no-store'`，避免通知預覽與動態牆踩到 410 快取鎖死。
